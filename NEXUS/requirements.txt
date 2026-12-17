@@ -1,0 +1,9 @@
+PySide6
+numpy
+sounddevice
+markdown
+Pygments
+requests
+httpx
+SpeechRecognition
+selenium
