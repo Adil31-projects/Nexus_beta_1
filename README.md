@@ -1,41 +1,45 @@
-# NEXUS Beta 1
+# NEXUS — Beta 1
 
-NEXUS is a desktop assistant written in Python using PySide6. It supports AI chat, agent-based tasks, voice interaction, file operations, and various tools that can be used directly from the application.
+**NEXUS** is a desktop AI assistant built with Python and PySide6. It brings AI chat, agent-based workflows, voice interaction, and computer tools together in a single application.
+
+The project is designed to work with different AI providers and give users more control over how they interact with AI. Instead of being limited to a simple chatbot, NEXUS can use tools, work with files, search the web, and handle more complex tasks.
 
 ## Features
 
-- AI chat with different providers (OpenAI, Groq, Gemini, Anthropic, DeepSeek, OpenRouter, etc.).
-- AI agent for handling tasks using available tools.
-- Skills for adding new functionality.
-- Computer Use for interacting with the desktop.
-- File creation, reading, and editing.
-- Web search and webpage analysis.
-- Voice input and speech recognition using Vosk.
-- Image generation through supported services.
-- Integrations with external tools and services.
-- Workspace for working with code and documents.
+- **AI Chat** — Connect to different AI providers, including OpenAI, Groq, Gemini, Anthropic, DeepSeek, and OpenRouter.
+- **AI Agent** — Handle multi-step tasks using available tools.
+- **Skills** — Extend the assistant with built-in and custom skills.
+- **Computer Use** — Interact with desktop applications and perform supported actions.
+- **File Management** — Read, create, edit, and organize files.
+- **Web Search** — Find information online and analyze web pages.
+- **Voice Assistant** — Use voice input and speech recognition with Vosk.
+- **Image Generation** — Generate images through supported services.
+- **Integrations** — Connect external services such as GitHub, Telegram, and other tools.
+- **Workspace** — Work with code, documents, spreadsheets, and presentations.
 
-## Installation
+## Getting Started
 
 ### Requirements
 
-- Windows 10/11
-- Python 3.10+
-- Internet connection
-- API key from a supported provider
+Before installing NEXUS, make sure you have:
 
-### 1. Download the project
+- Windows 10 or Windows 11
+- Python 3.10 or newer
+- An active internet connection
+- An API key from a supported AI provider
 
-Install [Python](https://www.python.org/downloads/) and clone the repository:
+### 1. Clone the repository
+
+Install [Python](https://www.python.org/downloads/) if you haven't already. Then open a terminal and run:
 
 ```bash
 git clone https://github.com/Adil31-projects/Nexus_beta_1.git
 cd Nexus_beta_1
 ```
 
-### 2. Set up the environment
+### 2. Create a virtual environment
 
-Create a virtual environment:
+It's recommended to use a separate environment for NEXUS to avoid conflicts with other Python projects.
 
 ```bash
 py -m venv .venv
@@ -47,73 +51,87 @@ Activate it:
 .\.venv\Scripts\Activate.ps1
 ```
 
-Install the dependencies:
+### 3. Install dependencies
+
+Update pip and install the required packages:
 
 ```bash
 python -m pip install --upgrade pip
 python -m pip install PySide6 numpy sounddevice markdown Pygments requests httpx SpeechRecognition selenium
 ```
 
-### 3. Run NEXUS
+### 4. Launch the application
 
-Start the application:
+Once the installation is complete, run:
 
 ```bash
 python Nexus_File
 ```
 
-## First Launch
+NEXUS should now open.
 
-Before using the assistant, configure an AI provider:
+## Configuration
 
-1. Open Settings.
-2. Select a provider.
+On the first launch, you'll need to connect an AI provider.
+
+1. Open the **Settings** section.
+2. Choose your preferred provider.
 3. Enter your API key.
-4. Select a model.
-5. Check the connection.
-6. Open the chat and send a message.
+4. Select an available model.
+5. Test the connection.
+6. Return to the chat and start using NEXUS.
 
-Some providers offer free API limits, while others require a paid subscription.
+Different providers have different models, limits, and pricing. Some offer free API access with usage restrictions.
 
-Keep your API keys private. Do not upload them to GitHub.
+Keep your API keys private and never commit them to a public repository.
 
 ## Using NEXUS
 
-The application has several main sections:
+Most of the functionality is accessible directly through the application interface.
 
-- **Chat** — Send messages and communicate with the selected AI model.
-- **Agent** — Give NEXUS tasks that require multiple steps and tool usage.
-- **Skills** — Manage and use additional skills.
-- **Computer Use** — Perform supported actions on your desktop.
-- **Files** — Work with files and documents.
-- **Web Search** — Search for information online.
-- **Voice** — Use voice input and other available audio features.
-- **Settings** — Manage providers, models, API keys, and application preferences.
+| Section | Description |
+|---|---|
+| Chat | Everyday conversations, questions, and programming assistance. |
+| Agent | More complex tasks involving multiple steps and tools. |
+| Skills | Manage existing skills and extend functionality. |
+| Computer Use | Interact with supported desktop applications. |
+| Files | Create, read, and edit documents and other files. |
+| Web Search | Search the internet and analyze information. |
+| Voice | Use available speech input and audio features. |
+| Settings | Configure providers, models, API keys, and preferences. |
 
-You can start by using the chat normally and then try the agent for more complicated tasks.
+For simple questions, the regular chat is enough. For tasks that involve several operations, use the Agent section.
 
-## Optional Dependencies
+## Optional Components
 
-Some features require additional packages:
+Some features depend on additional Python packages:
 
 ```bash
 python -m pip install vosk pyautogui openpyxl python-docx python-pptx reportlab pypdf pyperclip
 ```
 
-Depending on the feature, additional setup may be needed. For example, Vosk requires a separately downloaded speech recognition model.
+A few components also require separate configuration. For example, Vosk needs a downloaded speech recognition model before offline voice recognition can work.
 
 ## Troubleshooting
 
-| Problem | Possible solution |
+| Issue | What to check |
 |---|---|
-| ModuleNotFoundError | Install the missing Python package. |
-| AI connection error | Check your API key and selected model. |
-| Microphone not working | Check Windows microphone permissions. |
-| Application does not start | Check Python and PySide6 installation. |
-| Voice recognition not working | Check the Vosk model path. |
+| Missing Python module | Install the missing package using pip. |
+| AI connection error | Verify your API key, provider, and selected model. |
+| Microphone not detected | Check Windows microphone permissions and audio dependencies. |
+| Application fails to launch | Check your Python version and installed dependencies. |
+| Voice recognition unavailable | Make sure the Vosk model is installed in the correct location. |
 
-## Notes
+If the problem persists, check the terminal output for error messages.
 
-NEXUS Beta 1 is still under development. Some features may not work as expected or may require additional configuration.
+## Development Status
 
-Be careful when using tools that modify files or interact with your computer. Keep backups of important files.
+NEXUS Beta 1 is an early release, and development is ongoing. Some features may be incomplete, unstable, or require additional setup.
+
+Feedback, bug reports, and suggestions are welcome.
+
+---
+
+**Developer:** [Adil31-projects](https://github.com/Adil31-projects)
+
+**Repository:** [github.com/Adil31-projects/Nexus_beta_1](https://github.com/Adil31-projects/Nexus_beta_1)
