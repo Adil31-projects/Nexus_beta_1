@@ -277,49 +277,10 @@ if QT_AVAILABLE:
 
         def __init__(self, corner: str = "tl", size: int = 60, parent=None):
             super().__init__(parent)
-            self.corner = corner   # "tl" / "tr" / "bl" / "br"
+            self.corner = corner
             self.setFixedSize(size, size)
             self.setAttribute(Qt.WA_TransparentForMouseEvents)
-            self.setAttribute(Qt.WA_TranslucentBackground)
-            self._angle = 0.0
-            self._timer = QTimer(self)
-            self._timer.timeout.connect(self._tick)
-            self._timer.start(50)
-
-        def _tick(self):
-            self._angle = (self._angle + 1.5) % 360
-            self.update()
-
-        def paintEvent(self, event):
-            p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            w, h = self.width(), self.height()
-
-            c = JarvisTheme
-            # Угловые линии
-            pen = QPen(QColor(c.CYAN_DIM), 1.5)
-            p.setPen(pen)
-            L = min(w, h) * 0.55
-            if self.corner == "tl":
-                p.drawLine(0, int(L), 0, 0); p.drawLine(0, 0, int(L), 0)
-            elif self.corner == "tr":
-                p.drawLine(w, int(L), w, 0); p.drawLine(w, 0, w - int(L), 0)
-            elif self.corner == "bl":
-                p.drawLine(0, h - int(L), 0, h); p.drawLine(0, h, int(L), h)
-            elif self.corner == "br":
-                p.drawLine(w, h - int(L), w, h); p.drawLine(w, h, w - int(L), h)
-
-            # Маленькая вращающаяся дуга
-            arc_pen = QPen(QColor(c.CYAN), 1.5)
-            arc_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(arc_pen)
-            r = int(min(w, h) * 0.32)
-            cx, cy = w // 2, h // 2
-            start_a = int(self._angle * 16)
-            span_a = 90 * 16
-            p.drawArc(cx - r, cy - r, r * 2, r * 2, start_a, span_a)
-            p.end()
-
+            self.hide()
 
     class HUDArcWidget(QWidget):
         """Общее состояние Nexus и чтение системного заряда для HUD."""
@@ -435,76 +396,22 @@ if QT_AVAILABLE:
             self.update()
 
         def paintEvent(self, event):
+            # Functional, static status indicator; no rings, radar ticks or glow.
             p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            w, h = self.width(), self.height()
-            cx, cy = w / 2, h / 2
-            r_outer = min(w, h) / 2 - 4
-
-            color_hex = self.STATE_COLORS.get(self._state, JarvisTheme.CYAN_DIM)
-            color = QColor(color_hex)
-
-            pulse = (math.sin(self._pulse) + 1.0) / 2.0
-            glow = QColor(color); glow.setAlpha(int(45 + 70 * pulse))
-            p.setPen(Qt.NoPen)
-            halo = QRadialGradient(QPointF(cx, cy), r_outer + 5)
-            halo.setColorAt(0.52, QColor(color.red(), color.green(), color.blue(), int(12 + 18 * pulse)))
-            halo.setColorAt(0.82, QColor(color.red(), color.green(), color.blue(), int(8 + 10 * pulse)))
-            halo.setColorAt(1.0, QColor(color.red(), color.green(), color.blue(), 0))
-            p.setBrush(halo); p.drawEllipse(QPointF(cx, cy), r_outer + 5, r_outer + 5)
-            p.setBrush(QColor(7, 18, 28, 210)); p.drawEllipse(QPointF(cx, cy), r_outer * 0.56, r_outer * 0.56)
-            core_glow = QRadialGradient(QPointF(cx, cy), r_outer * 0.55)
-            core_glow.setColorAt(0, QColor(color.red(), color.green(), color.blue(), int(12 + 18 * pulse)))
-            core_glow.setColorAt(1, QColor(4, 12, 20, 220))
-            p.setBrush(core_glow); p.drawEllipse(QPointF(cx, cy), r_outer * 0.52, r_outer * 0.52)
-            p.setBrush(Qt.NoBrush); p.setPen(QPen(glow, 1.0))
-            p.drawEllipse(QPointF(cx, cy), r_outer, r_outer)
-            inner_pen = QPen(QColor(color.red(), color.green(), color.blue(), 105), 1.1)
-            inner_pen.setCapStyle(Qt.RoundCap); p.setPen(inner_pen)
-            p.drawArc(QRectF(cx-r_outer*.72, cy-r_outer*.72, r_outer*1.44, r_outer*1.44),
-                      int(self._angle * 12), int(235 * 16))
-            arc_pen = QPen(color, 3.2 + pulse * 0.8)
-            arc_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(arc_pen)
-            margin = 8
-            rect = QRectF(margin, margin, w - margin * 2, h - margin * 2)
-
-            if self._state == self.STATE_RUNNING:
-                span = 240 * 16
-            elif self._state == self.STATE_THINKING:
-                span = int((120 + 80 * math.sin(self._pulse * 2)) * 16)
-            elif self._state == self.STATE_DONE:
-                span = 360 * 16
-            elif self._state == self.STATE_ERROR:
-                span = 60 * 16
-            else:
-                span = 60 * 16
-
-            start = int(-self._angle * 16) if self._state != self.STATE_DONE else 0
-            p.drawArc(rect, start, span)
-            p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 100), 1.0))
-            for deg in range(0, 360, 15):
-                rad = math.radians(deg)
-                r1, r2 = r_outer - (7 if deg % 45 == 0 else 4), r_outer - 1
-                p.drawLine(QPointF(cx+r1*math.cos(rad), cy+r1*math.sin(rad)),
-                           QPointF(cx+r2*math.cos(rad), cy+r2*math.sin(rad)))
-            if self._state in (self.STATE_RUNNING, self.STATE_THINKING):
-                rad = math.radians(90 - self._angle * 1.6)
-                p.setPen(Qt.NoPen); p.setBrush(QColor(225, 255, 255, 220))
-                p.drawEllipse(QPointF(cx+(r_outer-4)*math.cos(rad), cy-(r_outer-4)*math.sin(rad)), 2.1, 2.1)
-
-            # Маленькие точки по контуру
-            if self._state in (self.STATE_RUNNING, self.STATE_THINKING):
-                dot_pen = QPen(color, 2.5)
-                dot_pen.setCapStyle(Qt.RoundCap)
-                p.setPen(dot_pen)
-                dot_r = r_outer - 2
-                for deg in range(0, 360, 45):
-                    rad = math.radians(deg + self._angle)
-                    dx = cx + dot_r * math.cos(rad)
-                    dy = cy - dot_r * math.sin(rad)
-                    p.drawPoint(QPointF(dx, dy))
-
+            p.setRenderHint(QPainter.Antialiasing, False)
+            color = QColor(self.STATE_COLORS.get(self._state, JarvisTheme.TEXT_MID))
+            p.setPen(QPen(QColor(JarvisTheme.BORDER), 1))
+            p.setBrush(QColor(JarvisTheme.BG_PANEL))
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
+            p.setPen(color)
+            label = {
+                self.STATE_IDLE: "Готов",
+                self.STATE_THINKING: "Думаю",
+                self.STATE_RUNNING: "Работаю",
+                self.STATE_DONE: "Готово",
+                self.STATE_ERROR: "Ошибка",
+            }.get(self._state, "Nexus")
+            p.drawText(self.rect(), Qt.AlignCenter, label)
             p.end()
 
 
@@ -513,124 +420,23 @@ if QT_AVAILABLE:
 
         def paintEvent(self, event):
             p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            cx, cy = self.width() / 2, self.height() / 2
-            radius = min(self.width(), self.height()) / 2 - 5
-            pulse = (math.sin(self._pulse) + 1.0) / 2.0
-            state_color = QColor(self.STATE_COLORS.get(self._state, JarvisTheme.CYAN_DIM))
-
+            p.setPen(QPen(QColor(JarvisTheme.BORDER), 1))
+            p.setBrush(QColor(JarvisTheme.BG_PANEL))
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
+            p.setPen(QColor(JarvisTheme.TEXT_BRIGHT))
             if self._battery_percent is None:
-                battery_color = QColor(JarvisTheme.CYAN_DIM)
-            elif self._battery_percent <= 15:
-                battery_color = QColor(JarvisTheme.RED_ALERT)
-            elif self._battery_percent <= 30:
-                battery_color = QColor(JarvisTheme.GOLD)
+                label = "Питание"
             else:
-                battery_color = QColor(JarvisTheme.CYAN)
-
-            p.setPen(Qt.NoPen)
-            halo = QRadialGradient(QPointF(cx, cy), radius + 5)
-            halo.setColorAt(
-                0.5,
-                QColor(battery_color.red(), battery_color.green(), battery_color.blue(), int(12 + pulse * 18)),
-            )
-            halo.setColorAt(
-                0.85,
-                QColor(battery_color.red(), battery_color.green(), battery_color.blue(), int(6 + pulse * 12)),
-            )
-            halo.setColorAt(1.0, QColor(4, 12, 20, 0))
-            p.setBrush(halo)
-            p.drawEllipse(QPointF(cx, cy), radius + 5, radius + 5)
-
-            core_radius = radius * 0.56
-            core = QRadialGradient(QPointF(cx, cy), core_radius)
-            core.setColorAt(0.0, QColor(12, 36, 50, 238))
-            core.setColorAt(1.0, QColor(4, 12, 20, 225))
-            p.setBrush(core)
-            p.drawEllipse(QPointF(cx, cy), core_radius, core_radius)
-            p.setBrush(Qt.NoBrush)
-
-            outer_rect = QRectF(
-                cx - radius * 0.94, cy - radius * 0.94,
-                radius * 1.88, radius * 1.88,
-            )
-            state_color.setAlpha(75 if self._state == self.STATE_IDLE else int(145 + pulse * 65))
-            state_pen = QPen(state_color, 1.5)
-            state_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(state_pen)
-            p.drawArc(outer_rect, int((90 + self._angle) * 16), 82 * 16)
-            p.drawArc(outer_rect, int((250 - self._angle * 0.4) * 16), 30 * 16)
-
-            tick_color = QColor(battery_color)
-            tick_color.setAlpha(82)
-            p.setPen(QPen(tick_color, 1.0))
-            for degree in range(0, 360, 6):
-                angle = math.radians(degree - 90)
-                inner = radius * (0.85 if degree % 30 == 0 else 0.89)
-                outer = radius * 0.93
-                p.drawLine(
-                    QPointF(cx + inner * math.cos(angle), cy + inner * math.sin(angle)),
-                    QPointF(cx + outer * math.cos(angle), cy + outer * math.sin(angle)),
-                )
-
-            ring_radius = radius * 0.71
-            ring_rect = QRectF(
-                cx - ring_radius, cy - ring_radius, ring_radius * 2, ring_radius * 2
-            )
-            track_pen = QPen(QColor(48, 113, 137, 145), 8.0)
-            track_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(track_pen)
-            p.drawArc(ring_rect, 90 * 16, -360 * 16)
-            if self._battery_percent is not None:
-                span = -int(360 * self._battery_percent / 100 * 16)
-                glow_color = QColor(battery_color)
-                glow_color.setAlpha(50)
-                p.setPen(QPen(glow_color, 14.0, Qt.SolidLine, Qt.RoundCap))
-                p.drawArc(ring_rect, 90 * 16, span)
-                p.setPen(QPen(battery_color, 7.0, Qt.SolidLine, Qt.RoundCap))
-                p.drawArc(ring_rect, 90 * 16, span)
-
-            inner_radius = radius * 0.54
-            inner_rect = QRectF(
-                cx - inner_radius, cy - inner_radius, inner_radius * 2, inner_radius * 2
-            )
-            inner_color = QColor(battery_color)
-            inner_color.setAlpha(115)
-            p.setPen(QPen(inner_color, 1.2))
-            p.drawEllipse(inner_rect)
-            p.setPen(QPen(state_color, 1.5, Qt.SolidLine, Qt.RoundCap))
-            p.drawArc(
-                inner_rect.adjusted(4, 4, -4, -4),
-                int((-90 + self._angle) * 16),
-                105 * 16,
-            )
-
-            number = str(self._battery_percent) if self._battery_percent is not None else "--"
-            number_font = QFont("Segoe UI", 31)
-            p.setFont(number_font)
-            number_width = p.fontMetrics().horizontalAdvance(number)
-            symbol_font = QFont("Segoe UI", 16)
-            p.setFont(symbol_font)
-            symbol_width = p.fontMetrics().horizontalAdvance("%")
-            text_width = number_width + symbol_width + 3
-            p.setPen(QColor(190, 248, 255))
-            p.setFont(number_font)
-            p.drawText(QPointF(cx - text_width / 2, cy + 10), number)
-            p.setFont(symbol_font)
-            p.drawText(QPointF(cx - text_width / 2 + number_width + 3, cy + 4), "%")
-            p.setPen(QColor(107, 190, 209, 195))
-            p.setFont(QFont("Segoe UI", 7))
-            p.drawText(
-                QRectF(cx - 36, cy + 17, 72, 14),
-                Qt.AlignHCenter | Qt.AlignVCenter,
-                "BATTERY",
-            )
+                label = f"Батарея {self._battery_percent}%"
+                p.setPen(QPen(QColor(JarvisTheme.BORDER), 1))
+                p.drawRect(22, self.height() // 2 + 8, self.width() - 44, 7)
+                p.fillRect(23, self.height() // 2 + 9,
+                           int((self.width() - 46) * max(0, min(100, self._battery_percent)) / 100),
+                           5, QColor(JarvisTheme.CYAN))
+                p.setPen(QColor(JarvisTheme.TEXT_BRIGHT))
+            p.drawText(self.rect().adjusted(4, 0, -4, -8), Qt.AlignCenter, label)
             p.end()
 
-
-    # ═══════════════════════════════════════════════════════
-    # HUD СТАТУС-БАР (нижняя полоска: задача / шаг / прогресс)
-    # ═══════════════════════════════════════════════════════
 
     class HUDStatusBar(QWidget):
         """Нижняя HUD-полоска: текущая задача агента, шаг, прогресс-бар."""
@@ -768,14 +574,12 @@ if QT_AVAILABLE:
         # ── публичный потокобезопасный API ──────────────────────────────────
 
         def show_at(self, x: int, y: int, label: str = ""):
-            """Показать курсор в точке (x, y) с подписью label.
-            Безопасно вызывать из любого потока."""
-            self._sig_show_at.emit(int(x), int(y), label or "")
+            """Legacy API retained; the decorative agent crosshair is disabled."""
+            self.hide()
 
         def show_label(self, label: str = ""):
-            """Показать курсор у текущей позиции мыши (совместимо с cursor_show_cb(label)).
-            Безопасно вызывать из любого потока."""
-            self._sig_show_label.emit(label or "")
+            """Legacy API retained; no animated cursor overlay is displayed."""
+            self.hide()
 
         def hide_cursor(self):
             """Скрыть курсор. Безопасно вызывать из любого потока."""
