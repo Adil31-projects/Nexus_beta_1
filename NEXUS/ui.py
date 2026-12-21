@@ -273,7 +273,7 @@ def style_nexus_window(widget, theme: str = "Тёмная"):
 
 if QT_AVAILABLE:
     class HUDCornerWidget(QWidget):
-        """Анимированные угловые дуги интерфейса."""
+        """Legacy compatibility placeholder; decorative corner graphics are removed."""
 
         def __init__(self, corner: str = "tl", size: int = 60, parent=None):
             super().__init__(parent)
@@ -281,6 +281,7 @@ if QT_AVAILABLE:
             self.setFixedSize(size, size)
             self.setAttribute(Qt.WA_TransparentForMouseEvents)
             self.hide()
+
 
     class HUDArcWidget(QWidget):
         """Общее состояние Nexus и чтение системного заряда для HUD."""
@@ -3750,13 +3751,7 @@ class NexusQuickLauncher(QWidget):
         outline.setAlpha(outline_alpha)
 
         painter.setPen(Qt.NoPen)
-        if design in ("neon", "ocean", "amethyst", "sunset", "rose"):
-            halo = QRadialGradient(QPointF(cx, cy), 31)
-            halo.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 85))
-            halo.setColorAt(0.7, QColor(accent.red(), accent.green(), accent.blue(), 30))
-            halo.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
-            painter.setBrush(halo)
-            painter.drawEllipse(QPointF(cx, cy), 31, 31)
+        # Flat launcher surface: no radial glow or gradient.
 
         painter.setBrush(face)
         painter.setPen(QPen(outline, 1.2))
@@ -3769,10 +3764,6 @@ class NexusQuickLauncher(QWidget):
         painter.drawArc(ring, 90 * 16, -360 * 16)
         display_mode = self._display_mode()
         if percent is not None and show_battery_ring:
-            glow = QColor(accent)
-            glow.setAlpha(70)
-            painter.setPen(QPen(glow, 6.5, Qt.SolidLine, Qt.RoundCap))
-            painter.drawArc(ring, 90 * 16, -int(360 * percent / 100 * 16))
             painter.setPen(QPen(accent, 3.0, Qt.SolidLine, Qt.RoundCap))
             painter.drawArc(ring, 90 * 16, -int(360 * percent / 100 * 16))
 
