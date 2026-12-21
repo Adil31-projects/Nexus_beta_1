@@ -1,5 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
+import re
 from .config import *
 from .config import (
     _UNAVAILABLE_MODELS,
@@ -206,7 +207,6 @@ QFrame#attachmentChip {{ background: {c.BG_PANEL}; border: 1px solid {c.BORDER};
 #hudStepLabel {{ color: {c.TEXT_MID}; font-size: 11px; }}
 #voiceSubtitleLabel {{ color: {c.TEXT_BRIGHT}; background: {c.BG_PANEL}; border: 1px solid {c.BORDER}; border-radius: 6px; padding: 8px 12px; }}
 """
-}
 
 def _settings_theme_stylesheet(theme: str, contrast_secondary: str = None) -> str:
     """Flat settings-dialog styling using the same three theme palettes."""
