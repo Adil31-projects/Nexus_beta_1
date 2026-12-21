@@ -320,7 +320,7 @@ if QT_AVAILABLE:
             self._battery_timer.start()
             self._timer = QTimer(self)
             self._timer.timeout.connect(self._tick)
-            self._timer.start(50)
+            self._timer.stop()  # No decorative radar animation
 
         def set_state(self, state: str):
             self._state = state
@@ -559,7 +559,7 @@ if QT_AVAILABLE:
             self._pulse_dir = 1
             self._timer = QTimer(self)
             self._timer.timeout.connect(self._tick)
-            self._timer.start(33)   # ~30 fps is sufficient for a HUD cursor
+            self._timer.stop()  # Decorative cursor animation is disabled in the minimal theme
 
             # Подключаем внутренние сигналы к реальным реализациям,
             # которые будут выполняться в GUI-потоке (потому что сам
@@ -2161,12 +2161,12 @@ class SettingsDialog(NexusDialog):
         self.theme_combo.setCurrentIndex(_theme_idx if _theme_idx >= 0 else 0)
         layout.addWidget(self.theme_combo)
         contrast_row = QHBoxLayout()
-        self.contrast_color_label = QLabel("Второй цвет акцента:")
-        contrast_row.addWidget(self.contrast_color_label)
+        self.contrast_color_label = QLabel("Дополнительный цвет отключён в минималистичной теме.")
         self.contrast_color_button = QPushButton()
+        self.contrast_color_label.hide()
+        self.contrast_color_button.hide()
+        # Keep legacy attributes and signal handler for settings compatibility.
         self.contrast_color_button.clicked.connect(self._choose_contrast_secondary)
-        contrast_row.addWidget(self.contrast_color_button, 1)
-        layout.addLayout(contrast_row)
         self.theme_combo.currentIndexChanged.connect(self._apply_selected_theme)
         self._update_contrast_color_visibility()
 
