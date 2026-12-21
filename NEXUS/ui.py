@@ -51,537 +51,192 @@ except ImportError:
 # ═══════════════════════════════════════════════════════
 
 class JarvisTheme:
-    """Общая палитра и стили окон Nexus."""
+    """Minimal monochrome Nexus design system; legacy names remain API-compatible."""
 
-    # Фоны
-    BG_DEEP       = "#03060a"      # почти чёрный с синим оттенком
-    BG_PANEL      = "#060d18"      # панели
-    BG_FIELD      = "#091525"      # поля ввода
-    BG_GLASS      = "rgba(6,20,40,210)"
+    BG_DEEP = "#111111"
+    BG_PANEL = "#1b1b1b"
+    BG_FIELD = "#242424"
+    BG_GLASS = "#1b1b1b"
 
-    # Акценты
-    CYAN          = "#00d4ff"      # основной HUD-цвет
-    CYAN_DIM      = "#0088aa"
-    CYAN_GLOW     = "rgba(0,212,255,40)"
-    BLUE          = "#1a6fff"
-    BLUE_DARK     = "#0d3a8c"
-    GOLD          = "#ffd166"      # предупреждения / агент думает
-    RED_ALERT     = "#ff3860"      # ошибки / стоп
-    GREEN_OK      = "#00e676"      # успех
+    # CYAN is retained as a compatibility alias for the current theme accent.
+    CYAN = "#f2f2f2"
+    CYAN_DIM = "#b8b8b8"
+    CYAN_GLOW = "rgba(255,255,255,0)"
+    BLUE = "#f2f2f2"
+    BLUE_DARK = "#1b1b1b"
+    GOLD = "#d0d0d0"
+    RED_ALERT = "#e05252"
+    GREEN_OK = "#b8b8b8"
 
-    # Текст
-    TEXT_BRIGHT   = "#e8f4fd"
-    TEXT_MID      = "#7ab8d4"
-    TEXT_DIM      = "#3a6a80"
-    TEXT_MUTED    = "#1e3a4a"
+    TEXT_BRIGHT = "#f2f2f2"
+    TEXT_MID = "#c4c4c4"
+    TEXT_DIM = "#858585"
+    TEXT_MUTED = "#858585"
 
-    # Бордеры
-    BORDER        = "#0d4060"
-    BORDER_BRIGHT = "#00aacc"
-    BORDER_GLOW   = "#00d4ff"
-    CONTRAST_SECONDARY = "#ffff00"
+    BORDER = "#383838"
+    BORDER_BRIGHT = "#666666"
+    BORDER_GLOW = "#666666"
+    CONTRAST_SECONDARY = "#ffffff"
 
-    # Шрифт — если Rajdhani/Orbitron не установлены, падаем на системный моноширинный
-    FONT_UI       = "Rajdhani"
-    FONT_MONO     = "Consolas"
-    FONT_ALT      = "Orbitron"
+    FONT_UI = "Sans Serif"
+    FONT_MONO = "Monospace"
+    FONT_ALT = "Sans Serif"
 
+    # Tuple layout intentionally preserved for existing settings UI consumers.
     PRESETS = {
-        "Тёмная": ("#10141b", "#171e28", "#0d1219", "#4dc9f6", "#2898c8", "#dce7f2", "#9aabba", "#536779", "#283747"),
-        "Светлая": ("#f5f5f7", "#ffffff", "#ececf1", "#007aff", "#0062cc", "#1d1d1f", "#515154", "#8e8e93", "#e5e5ea"),
-        "Океан": ("#071923", "#0d2634", "#091e2a", "#36d6c5", "#18a99f", "#e0f5f3", "#9cc9c6", "#568783", "#1b474b"),
-        "Лес": ("#101a15", "#19271f", "#111f17", "#83d483", "#4aa867", "#e5f1e6", "#abc6ad", "#6e8a73", "#304b37"),
-        "Аметист": ("#171321", "#231b32", "#1b1529", "#c19aff", "#9570df", "#eee6fa", "#b9a9cf", "#817393", "#46375a"),
-        "Закат": ("#211713", "#30221a", "#271b15", "#ffb86b", "#e78b47", "#fff0e2", "#d2b49c", "#9b7a60", "#604331"),
-        "Роза": ("#21161d", "#30202a", "#281a24", "#ff8fb1", "#dd628c", "#f9e8ee", "#d0a9b6", "#987482", "#593443"),
-        "Контрастная": ("#000000", "#111111", "#080808", "#ffff00", "#ffff00", "#ffffff", "#eeeeee", "#bbbbbb", "#777777"),
+        "Тёмная": ("#111111", "#1b1b1b", "#242424", "#f2f2f2", "#c8c8c8",
+                    "#f2f2f2", "#c4c4c4", "#858585", "#383838"),
+        "Светлая": ("#f5f5f7", "#ffffff", "#ececf1", "#007aff", "#0062cc",
+                     "#1d1d1f", "#515154", "#8e8e93", "#d2d2d7"),
+        "Контрастная": ("#000000", "#000000", "#080808", "#ffffff", "#ffffff",
+                         "#ffffff", "#ffffff", "#d0d0d0", "#ffffff"),
     }
 
     @classmethod
     def set_preset(cls, theme: str, contrast_secondary: str = None):
-        """Обновляет цвета всех виджетов и элементов HUD под выбранную тему."""
-        values = cls.PRESETS.get(theme, cls.PRESETS["Тёмная"])
+        """Apply one of the three supported palettes without changing app logic."""
+        if theme not in cls.PRESETS:
+            theme = "Тёмная"
+        values = cls.PRESETS[theme]
         (cls.BG_DEEP, cls.BG_PANEL, cls.BG_FIELD, cls.CYAN, cls.CYAN_DIM,
          cls.TEXT_BRIGHT, cls.TEXT_MID, cls.TEXT_DIM, cls.BORDER) = values
-        if contrast_secondary and re.fullmatch(r"#[0-9a-fA-F]{6}", str(contrast_secondary)):
-            cls.CONTRAST_SECONDARY = str(contrast_secondary).lower()
-        if theme == "Контрастная":
-            cls.CYAN = cls.CONTRAST_SECONDARY
-            cls.CYAN_DIM = cls.CONTRAST_SECONDARY
+        if theme == "Контрастная" and contrast_secondary and re.fullmatch(
+            r"#[0-9a-fA-F]{6}", str(contrast_secondary)
+        ):
+            # High-contrast mode remains monochrome by design.
+            cls.CYAN = cls.CYAN_DIM = "#ffffff"
         cls.BG_GLASS = cls.BG_PANEL
         cls.BLUE = cls.CYAN
         cls.BLUE_DARK = cls.BG_PANEL
-        cls.GOLD = cls.CYAN
-        cls.GREEN_OK = cls.CYAN
-        cls.RED_ALERT = "#ff5b67" if theme != "Контрастная" else "#ff5555"
+        cls.GOLD = cls.TEXT_MID
+        cls.GREEN_OK = cls.TEXT_BRIGHT
+        cls.RED_ALERT = "#ff6b6b" if theme != "Контрастная" else "#ffffff"
         cls.TEXT_MUTED = cls.TEXT_DIM
         cls.BORDER_BRIGHT = cls.CYAN_DIM
-        cls.BORDER_GLOW = cls.CYAN
+        cls.BORDER_GLOW = cls.BORDER
 
     @staticmethod
     def rgba(color: str, opacity: float) -> str:
         rgb = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
-        return f"rgba({rgb[0]},{rgb[1]},{rgb[2]},{round(255 * opacity)})"
+        alpha = max(0, min(255, round(255 * opacity)))
+        return f"rgba({rgb[0]},{rgb[1]},{rgb[2]},{alpha})"
 
     @staticmethod
     def qss() -> str:
-        """Возвращает общую таблицу стилей для всего приложения."""
+        """Flat, restrained stylesheet shared by all Nexus widgets."""
         c = JarvisTheme
         return f"""
-/* ── Основа ─────────────────────────────────────────── */
-QMainWindow, QWidget#centralWidget {{
-    background: {c.BG_DEEP};
-    color: {c.TEXT_BRIGHT};
-    font-family: '{c.FONT_UI}', '{c.FONT_MONO}', monospace;
-    font-size: 14px;
+QMainWindow, QWidget#centralWidget, QDialog {{
+    background: {c.BG_DEEP}; color: {c.TEXT_BRIGHT};
+    font-family: '{c.FONT_UI}'; font-size: 14px;
 }}
-
-QWidget {{
-    color: {c.TEXT_BRIGHT};
-    font-size: 14px;
+QWidget {{ color: {c.TEXT_BRIGHT}; font-family: '{c.FONT_UI}'; font-size: 14px; }}
+QWidget#sidebarWidget, QFrame#composerFrame {{
+    background: {c.BG_PANEL}; border: 1px solid {c.BORDER}; border-radius: 8px;
 }}
-
-/* ── Боковая панель ──────────────────────────────────── */
-#sidebarWidget {{
-    background: {c.BG_PANEL};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
+#nexusSidebarTitle, #nexusTitle {{
+    color: {c.TEXT_BRIGHT}; font-family: '{c.FONT_UI}';
+    font-size: 20px; font-weight: 650; letter-spacing: 1px;
 }}
-
-/* ── Заголовок Nexus ─────────────────────────────────── */
-#nexusSidebarTitle {{
-    color: {c.CYAN};
-    font-family: '{c.FONT_ALT}', '{c.FONT_UI}', monospace;
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: 4px;
+#nexusSubtitle, #voiceModeHint {{ color: {c.TEXT_DIM}; font-size: 11px; }}
+#statusLabel {{ color: {c.GREEN_OK}; font-size: 12px; font-weight: 600; }}
+QListWidget, QTextBrowser {{
+    background: {c.BG_DEEP}; color: {c.TEXT_BRIGHT}; border: none;
+    selection-background-color: {c.rgba(c.CYAN, .18)};
 }}
-#nexusTitle {{
-    color: {c.CYAN};
-    font-family: '{c.FONT_ALT}', '{c.FONT_UI}', monospace;
-    font-size: 22px;
-    font-weight: 800;
-    letter-spacing: 6px;
+QListWidget::item {{ padding: 9px 10px; border-radius: 5px; margin: 1px 2px; }}
+QListWidget::item:selected {{ background: {c.BG_PANEL}; color: {c.CYAN}; }}
+QListWidget::item:hover {{ background: {c.BG_FIELD}; }}
+QLineEdit, QTextEdit, QComboBox, #chatSearch {{
+    background: {c.BG_FIELD}; color: {c.TEXT_BRIGHT};
+    border: 1px solid {c.BORDER}; border-radius: 7px; padding: 9px 11px;
+    selection-background-color: {c.CYAN}; selection-color: {c.BG_DEEP};
 }}
-#nexusSubtitle {{
-    color: {c.TEXT_MID};
-    font-size: 10px;
-    letter-spacing: 3px;
-    font-weight: 400;
-}}
-
-/* ── Статус ──────────────────────────────────────────── */
-#statusLabel {{
-    color: {c.GREEN_OK};
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 2px;
-}}
-
-/* ── Список чатов ────────────────────────────────────── */
-QListWidget {{
-    background: transparent;
-    color: {c.TEXT_MID};
-    border: none;
-    font-size: 13px;
-    outline: none;
-}}
-QListWidget::item {{
-    padding: 9px 10px;
-    border-radius: 3px;
-    margin: 1px 2px;
-    border-left: 2px solid transparent;
-}}
-QListWidget::item:selected {{
-    background: {c.rgba(c.CYAN, 0.12)};
-    color: {c.CYAN};
-    border-left: 2px solid {c.CYAN};
-}}
-QListWidget::item:hover {{
-    background: {c.rgba(c.CYAN, 0.07)};
-    color: {c.TEXT_BRIGHT};
-}}
-
-/* ── Чат ─────────────────────────────────────────────── */
-QTextBrowser {{
-    background: {c.BG_DEEP};
-    color: {c.TEXT_BRIGHT};
-    border: none;
-    font-size: 15px;
-    padding: 20px;
-    selection-background-color: {c.rgba(c.CYAN, 0.25)};
-}}
-
-/* ── Поля ввода ──────────────────────────────────────── */
-QLineEdit, QTextEdit {{
-    background: {c.BG_FIELD};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 10px 12px;
-    selection-background-color: {c.rgba(c.CYAN, 0.3)};
-    font-family: '{c.FONT_UI}', monospace;
-}}
-QLineEdit:focus, QTextEdit:focus {{
+QLineEdit:focus, QTextEdit:focus, QComboBox:focus, #chatSearch:focus {{
     border: 1px solid {c.CYAN};
-    background: {c.rgba(c.CYAN, 0.04)};
 }}
-QLineEdit::placeholder {{
-    color: {c.TEXT_DIM};
-}}
-
-/* Общее поле ввода с встроенными кнопками */
-QFrame#composerFrame {{
-    background: {c.BG_FIELD};
-    border: 1px solid {c.BORDER};
-    border-radius: 26px;
-}}
-QLineEdit#chatInput {{
-    background: transparent;
-    border: none;
-    border-radius: 0;
-    padding: 0 8px;
-    font-size: 15px;
-}}
-QLineEdit#chatInput:focus {{
-    border: none;
-    background: transparent;
-}}
-QPushButton#composerIconButton {{
-    background: transparent;
-    border: none;
-    border-radius: 18px;
-    padding: 0;
-}}
-QPushButton#composerIconButton:hover {{
-    background: {c.rgba(c.CYAN, 0.12)};
-    border: none;
-}}
-QPushButton#composerIconButton:checked {{
-    background: {c.rgba(c.CYAN, 0.18)};
-    border: none;
-}}
-
-/* ── Кнопки ──────────────────────────────────────────── */
+QLineEdit#chatInput {{ background: transparent; border: none; padding: 0 8px; }}
 QPushButton {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_MID};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 8px 14px;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 1px;
+    background: {c.BG_PANEL}; color: {c.TEXT_BRIGHT};
+    border: 1px solid {c.BORDER}; border-radius: 7px;
+    padding: 8px 13px; font-size: 13px; font-weight: 500;
 }}
-QPushButton:hover {{
-    background: {c.rgba(c.CYAN, 0.10)};
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN_DIM};
+QPushButton:hover {{ background: {c.BG_FIELD}; border-color: {c.CYAN_DIM}; }}
+QPushButton:pressed {{ background: {c.BG_DEEP}; }}
+QPushButton:disabled {{ color: {c.TEXT_DIM}; border-color: {c.BORDER}; }}
+QPushButton#sendButton, QPushButton#primary {{
+    background: {c.CYAN}; color: {c.BG_DEEP};
+    border: 1px solid {c.CYAN}; font-weight: 650;
 }}
-QPushButton:pressed {{
-    background: {c.rgba(c.CYAN, 0.18)};
-    border: 1px solid {c.CYAN};
+QPushButton#sendButton:hover, QPushButton#primary:hover {{
+    background: {c.CYAN_DIM}; border-color: {c.CYAN_DIM};
 }}
-QPushButton:disabled {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_MUTED};
-    border: 1px solid {c.TEXT_MUTED};
-}}
-
-/* Кнопка отправки */
-QPushButton#sendButton {{
-    background: {c.CYAN};
-    color: #ffffff;
-    border: 1px solid {c.CYAN};
-    font-weight: 700;
-}}
-QPushButton#sendButton:hover {{
-    background: {c.CYAN_DIM};
-    border-color: {c.CYAN_DIM};
-    color: #ffffff;
-}}
-
-/* Основное действие в диалогах */
-QPushButton#primary {{
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-        stop:0 {c.BLUE_DARK}, stop:1 {c.rgba(c.CYAN, 0.55)});
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN_DIM};
-    font-weight: 700;
-    letter-spacing: 2px;
-}}
-QPushButton#primary:hover {{
-    background: {c.rgba(c.CYAN, 0.35)};
-    border: 1px solid {c.CYAN};
-    color: #ffffff;
-}}
-
-/* Computer Use кнопка активна */
 QPushButton#computerUseButton:checked {{
-    background: {c.rgba(c.CYAN, 0.15)};
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN};
+    background: {c.BG_FIELD}; color: {c.CYAN}; border-color: {c.CYAN};
 }}
-
-/* Стоп кнопка агента */
-QPushButton#agentStopButton {{
-    background: transparent;
-    border: none;
-    padding: 0;
+QPushButton#agentStopButton {{ background: transparent; border: none; padding: 0; }}
+QPushButton#agentStopButton:hover {{ background: {c.BG_FIELD}; }}
+QComboBox QAbstractItemView, QMenu {{
+    background: {c.BG_PANEL}; color: {c.TEXT_BRIGHT}; border: 1px solid {c.BORDER};
+    selection-background-color: {c.BG_FIELD}; outline: none;
 }}
-QPushButton#agentStopButton:hover {{
-    background: rgba(255,56,96,0.18);
-    border-radius: 8px;
-}}
-
-/* ── Комбобокс ───────────────────────────────────────── */
-QComboBox {{
-    background: {c.BG_FIELD};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 8px 12px;
-}}
-QComboBox:focus {{ border: 1px solid {c.CYAN}; }}
-QComboBox QAbstractItemView {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    selection-background-color: {c.rgba(c.CYAN, 0.18)};
-    outline: none;
-}}
-
-/* ── Скроллбар ───────────────────────────────────────── */
-QScrollBar:vertical {{
-    background: transparent;
-    width: 6px;
-    margin: 0;
-}}
-QScrollBar::handle:vertical {{
-    background: {c.BORDER};
-    border-radius: 3px;
-    min-height: 24px;
-}}
+QMenu::item {{ padding: 8px 18px; }}
+QMenu::item:selected {{ background: {c.BG_FIELD}; color: {c.CYAN}; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
+QScrollBar::handle:vertical {{ background: {c.BORDER}; border-radius: 4px; min-height: 24px; }}
 QScrollBar::handle:vertical:hover {{ background: {c.CYAN_DIM}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ height: 6px; background: transparent; }}
-QScrollBar::handle:horizontal {{
-    background: {c.BORDER};
-    border-radius: 3px;
-    min-width: 24px;
-}}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
-
-/* ── Слайдер ─────────────────────────────────────────── */
-QSlider::groove:horizontal {{
-    height: 3px;
-    background: {c.BORDER};
-    border-radius: 2px;
-}}
-QSlider::sub-page:horizontal {{
-    background: {c.CYAN};
-    border-radius: 2px;
-}}
-QSlider::handle:horizontal {{
-    background: {c.CYAN};
-    width: 13px;
-    margin: -5px 0;
-    border-radius: 7px;
-    border: 1px solid {c.BG_DEEP};
-}}
-
-/* ── Прогресс ────────────────────────────────────────── */
-QProgressBar {{
-    background: {c.BG_FIELD};
-    border: 1px solid {c.BORDER};
-    border-radius: 3px;
-    height: 6px;
-    text-align: center;
-    color: transparent;
-}}
-QProgressBar::chunk {{
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-        stop:0 {c.BLUE}, stop:1 {c.CYAN});
-    border-radius: 3px;
-}}
-
-/* ── Меню ────────────────────────────────────────────── */
-QMenu {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 4px;
-}}
-QMenu::item {{ padding: 8px 20px; border-radius: 3px; }}
-QMenu::item:selected {{
-    background: {c.rgba(c.CYAN, 0.14)};
-    color: {c.CYAN};
-}}
-QMenu::separator {{
-    height: 1px;
-    background: {c.BORDER};
-    margin: 3px 8px;
-}}
-
-/* ── Тултип ──────────────────────────────────────────── */
-QToolTip {{
-    background: {c.BG_PANEL};
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN_DIM};
-    padding: 5px 8px;
-    border-radius: 3px;
-    font-size: 12px;
-}}
-
-/* ── Чекбокс ─────────────────────────────────────────── */
+QScrollBar:horizontal {{ height: 8px; background: transparent; }}
+QScrollBar::handle:horizontal {{ background: {c.BORDER}; border-radius: 4px; min-width: 24px; }}
+QSlider::groove:horizontal {{ height: 4px; background: {c.BORDER}; }}
+QSlider::sub-page:horizontal, QSlider::handle:horizontal {{ background: {c.CYAN}; }}
+QSlider::handle:horizontal {{ width: 14px; margin: -5px 0; border-radius: 7px; }}
+QProgressBar {{ background: {c.BG_FIELD}; border: 1px solid {c.BORDER}; border-radius: 4px; height: 7px; }}
+QProgressBar::chunk {{ background: {c.CYAN}; border-radius: 3px; }}
+QToolTip {{ background: {c.BG_PANEL}; color: {c.TEXT_BRIGHT}; border: 1px solid {c.BORDER}; padding: 5px 8px; }}
 QCheckBox {{ color: {c.TEXT_MID}; spacing: 8px; }}
-QCheckBox::indicator {{
-    width: 15px; height: 15px;
-    border: 1px solid {c.BORDER};
-    border-radius: 3px;
-    background: {c.BG_FIELD};
-}}
-QCheckBox::indicator:checked {{
-    background: {c.CYAN};
-    border-color: {c.CYAN};
-}}
-
-/* ── Диалоги ─────────────────────────────────────────── */
-QDialog {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-}}
-QLabel {{ color: {c.TEXT_MID}; font-size: 13px; }}
-
-/* ── Вложения ────────────────────────────────────────── */
-QFrame#attachmentChip {{
-    background: {c.rgba(c.CYAN, 0.07)};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-}}
-#chipBadge {{
-    background: {c.rgba(c.CYAN, 0.25)};
-    color: {c.CYAN};
-    border-radius: 3px;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 1px;
-}}
+QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c.BORDER}; border-radius: 3px; background: {c.BG_FIELD}; }}
+QCheckBox::indicator:checked {{ background: {c.CYAN}; border-color: {c.CYAN}; }}
+QLabel {{ color: {c.TEXT_MID}; }}
+QFrame#attachmentChip {{ background: {c.BG_PANEL}; border: 1px solid {c.BORDER}; border-radius: 5px; }}
+#chipBadge {{ background: {c.BG_FIELD}; color: {c.CYAN}; border-radius: 3px; font-size: 10px; }}
 #chipName {{ color: {c.TEXT_MID}; font-size: 12px; }}
-
-/* ── HUD-специфичные виджеты ─────────────────────────── */
-#hudStatusBar {{
-    background: {c.BG_PANEL};
-    border-top: 1px solid {c.BORDER};
-    border-radius: 0px;
-}}
-#hudTaskLabel {{
-    color: {c.CYAN};
-    font-size: 12px;
-    letter-spacing: 2px;
-    font-weight: 600;
-}}
-#hudStepLabel {{
-    color: {c.GOLD};
-    font-size: 11px;
-    letter-spacing: 1px;
-}}
-
-/* ── Голосовой режим ─────────────────────────────────── */
-#voiceSubtitleLabel {{
-    color: {c.CYAN};
-    font-size: 13px;
-    padding: 8px 12px;
-    background: {c.BG_PANEL};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-}}
-#voiceModeHint {{
-    color: {c.TEXT_DIM};
-    font-size: 11px;
-    letter-spacing: 1px;
-}}
-
-/* ── Поиск ───────────────────────────────────────────── */
-#chatSearch {{
-    background: {c.BG_FIELD};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 8px 12px;
-    font-size: 13px;
-}}
-#chatSearch:focus {{ border-color: {c.CYAN}; }}
+#hudStatusBar {{ background: {c.BG_PANEL}; border-top: 1px solid {c.BORDER}; }}
+#hudTaskLabel {{ color: {c.TEXT_BRIGHT}; font-size: 12px; font-weight: 600; }}
+#hudStepLabel {{ color: {c.TEXT_MID}; font-size: 11px; }}
+#voiceSubtitleLabel {{ color: {c.TEXT_BRIGHT}; background: {c.BG_PANEL}; border: 1px solid {c.BORDER}; border-radius: 6px; padding: 8px 12px; }}
 """
-
+}
 
 def _settings_theme_stylesheet(theme: str, contrast_secondary: str = None) -> str:
+    """Flat settings-dialog styling using the same three theme palettes."""
     palette = JarvisTheme.PRESETS.get(theme, JarvisTheme.PRESETS["Тёмная"])
     background, panel, field, accent, accent_dim, text, text_mid, _text_dim, border = palette
-    if theme == "Контрастная" and re.fullmatch(r"#[0-9a-fA-F]{6}", str(contrast_secondary or "")):
-        accent = accent_dim = contrast_secondary
     accent_color = QColor(accent)
     accent_text = "#000000" if accent_color.lightness() >= 150 else "#ffffff"
-    accent_rgba = f"rgba({accent_color.red()},{accent_color.green()},{accent_color.blue()},0.12)"
-
     return f"""
-        QDialog {{ background: {background}; color: {text}; }}
-        QWidget {{ color: {text}; }}
-        QWidget#settingsContent {{ background: {background}; }}
-        QLabel {{ color: {text}; font-size: 14px; background: transparent; }}
-        QLabel#settingsIntro {{
-            padding: 13px; border-radius: 12px; background: {accent_rgba}; font-size: 13px;
-        }}
+        QDialog, QWidget#settingsContent {{ background: {background}; color: {text}; }}
+        QWidget, QLabel {{ color: {text}; font-family: 'Sans Serif'; font-size: 14px; }}
         QComboBox, QLineEdit, QTextEdit {{
             background: {field}; color: {text}; border: 1px solid {border};
-            border-radius: 9px; padding: 8px 10px; min-height: 20px;
+            border-radius: 7px; padding: 8px 10px;
             selection-background-color: {accent}; selection-color: {accent_text};
         }}
-        QComboBox:hover, QLineEdit:hover, QTextEdit:hover {{ border-color: {accent_dim}; }}
         QComboBox:focus, QLineEdit:focus, QTextEdit:focus {{ border: 1px solid {accent}; }}
-        QComboBox QAbstractItemView {{
-            background: {field}; color: {text}; border: 1px solid {border};
-            selection-background-color: {accent}; selection-color: {accent_text};
-            outline: none; padding: 4px;
-        }}
-        QSlider::groove:horizontal {{ background: {border}; height: 6px; border-radius: 3px; }}
-        QSlider::sub-page:horizontal {{ background: {accent}; height: 6px; border-radius: 3px; }}
-        QSlider::add-page:horizontal {{ background: {panel}; height: 6px; border-radius: 3px; }}
-        QSlider::handle:horizontal {{
-            background: {accent}; border: 2px solid {background};
-            width: 17px; height: 17px; margin: -6px 0; border-radius: 9px;
-        }}
         QPushButton {{
             background: {panel}; color: {text}; border: 1px solid {border};
-            border-radius: 8px; padding: 8px 13px; font-size: 14px;
+            border-radius: 7px; padding: 8px 13px;
         }}
         QPushButton:hover {{ background: {field}; border-color: {accent_dim}; }}
-        QPushButton:pressed {{ background: {border}; }}
-        QPushButton#primary {{
-            background: {accent}; color: {accent_text}; border: 1px solid {accent};
-            font-weight: 700;
-        }}
-        QPushButton#primary:hover {{ background: {accent_dim}; border-color: {accent_dim}; }}
+        QPushButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; }}
         QCheckBox {{ color: {text}; spacing: 8px; }}
-        QCheckBox::indicator {{
-            width: 17px; height: 17px; border: 1px solid {border};
-            border-radius: 4px; background: {field};
-        }}
-        QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; }}
-        QGroupBox {{
-            color: {text}; border: 1px solid {border}; border-radius: 10px;
-            margin-top: 12px; padding: 12px;
-        }}
-        QGroupBox::title {{
-            color: {text}; subcontrol-origin: margin; left: 12px;
-            padding: 0 5px; background: {background};
-        }}
+        QSlider::groove:horizontal {{ background: {border}; height: 4px; }}
+        QSlider::sub-page:horizontal {{ background: {accent}; }}
+        QSlider::handle:horizontal {{ background: {accent}; width: 14px; margin: -5px 0; border-radius: 7px; }}
+        QGroupBox {{ color: {text}; border: 1px solid {border}; border-radius: 8px; margin-top: 12px; padding: 12px; }}
         QScrollArea {{ background: transparent; border: none; }}
-        QScrollBar:vertical {{ background: {panel}; width: 10px; margin: 2px; border-radius: 5px; }}
-        QScrollBar::handle:vertical {{ background: {border}; min-height: 30px; border-radius: 5px; }}
-        QScrollBar::handle:vertical:hover {{ background: {text_mid}; }}
+        QScrollBar:vertical {{ background: {panel}; width: 8px; }}
+        QScrollBar::handle:vertical {{ background: {border}; min-height: 28px; border-radius: 4px; }}
     """
 
 
