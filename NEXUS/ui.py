@@ -252,13 +252,8 @@ def apply_nexus_theme(theme: str = "Тёмная", app: "QApplication" = None, c
     for widget in app.topLevelWidgets():
         widget.setStyleSheet(JarvisTheme.qss())
     # Задаём шрифт по умолчанию
-    available = set(QFontDatabase.families())
-    family = next((
-        candidate for candidate in ("Rajdhani", "Orbitron", "Inter", "Noto Sans", "DejaVu Sans")
-        if candidate in available
-    ), "Sans Serif")
-    font = QFont(family, 12)
-    app.setFont(font)
+    # Portable Qt system font; do not depend on optional display fonts.
+    app.setFont(QFont("Sans Serif", 10))
 
 
 def apply_jarvis_theme(app: "QApplication"):
@@ -2355,7 +2350,7 @@ class SettingsDialog(NexusDialog):
         layout.addWidget(QLabel(" Тема оформления:"))
         self.theme_combo = QComboBox()
         # Внутреннее значение темы всегда остаётся русским ключом.
-        for _theme in ["Тёмная", "Светлая", "Океан", "Лес", "Аметист", "Закат", "Роза", "Контрастная"]:
+        for _theme in ["Тёмная", "Светлая", "Контрастная"]:
             self.theme_combo.addItem(_theme, userData=_theme)
         _current_theme = current_settings.get("theme", "Тёмная")
         _theme_idx = self.theme_combo.findData(_current_theme)
@@ -4149,12 +4144,12 @@ class NexusWindow(QMainWindow, QObject):
         }
         _saved_theme = self.settings.get("theme", "Тёмная")
         self.settings["theme"] = _theme_aliases.get(_saved_theme, _saved_theme)
-        if self.settings.get("theme") == "Космическая":
-            self.settings["theme"] = "Аметист"
+        if self.settings.get("theme") in {"Космическая", "Океан", "Лес", "Аметист", "Закат", "Роза"}:
+            self.settings["theme"] = "Тёмная"
         if self.settings.get("theme") not in JarvisTheme.PRESETS:
             self.settings["theme"] = "Тёмная"
-        if str(self.settings.get("contrast_secondary", "")).lower() == "#00a3ff":
-            self.settings["contrast_secondary"] = "#ffff00"
+        # Legacy custom accent settings are retained on disk for compatibility,
+        # but the minimal monochrome theme intentionally ignores them.
         apply_nexus_theme(self.settings.get("theme", "Тёмная"), contrast_secondary=self.settings.get("contrast_secondary"))
 
         # Миграция настроек ИИ: раньше хранился только groq_api_key,
