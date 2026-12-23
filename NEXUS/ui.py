@@ -4864,6 +4864,7 @@ class NexusWindow(QMainWindow, QObject):
         self.send_btn.clicked.connect(self.handle_send)
         self.input_field.returnPressed.connect(self.handle_send)
         self.voice_btn.clicked.connect(self.handle_voice)
+        self.voice_btn.setToolTip("Голосовой ввод · удерживайте Ctrl, чтобы говорить, отпустите для отправки")
         self.file_btn.clicked.connect(self.handle_attach_file)
         self.computer_use_btn.toggled.connect(self.toggle_computer_use)
         self.voice_mode_btn.toggled.connect(self.toggle_voice_mode)
@@ -4943,6 +4944,7 @@ class NexusWindow(QMainWindow, QObject):
             ("Ctrl+N", self.create_new_chat),
             ("Ctrl+L", self.input_field.setFocus),
             ("Ctrl+Return", self.handle_send),
+            ("Ctrl+Shift+V", lambda: self.toggle_voice_mode(not self.voice_mode_enabled)),
         )
         for sequence, callback in bindings:
             shortcut = QShortcut(QKeySequence(sequence), self)
