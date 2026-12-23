@@ -30,7 +30,7 @@ from typing import Optional
 
 try:
     from PySide6.QtCore import (
-        QEasingCurve, QPoint, QPointF, QRect, QRectF, QSize,
+        QEasingCurve, QPoint, QPointF, QRect, QRectF, QSize, QEvent,
         Qt, QTimer, QVariantAnimation,
     )
     from PySide6.QtGui import (
@@ -4873,6 +4873,68 @@ class NexusWindow(QMainWindow, QObject):
         self.search_input.textChanged.connect(self.handle_search)
         self.chat_display.anchorClicked.connect(self.handle_anchor_clicked)
         self._install_shortcuts()
+        self._ptt_active = False
+        self._ptt_worker = None
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        """Глобальный push-to-talk: удержание Ctrl записывает, отпускание отправляет."""
+        if not getattr(self, "_ptt_enabled", True) or not self.isActiveWindow():
+            return super().eventFilter(watched, event)
+
+        if event.type() == QEvent.KeyPress:
+            if event.key() == Qt.Key_Control and not event.isAutoRepeat():
+                if not self.is_generating and not self.voice_mode_enabled:
+                    self._start_push_to_talk()
+            elif self._ptt_active and event.key() != Qt.Key_Control:
+                # Ctrl+N / Ctrl+L и другие сочетания не должны записываться как речь.
+                self._cancel_push_to_talk()
+        elif event.type() == QEvent.KeyRelease:
+            if event.key() == Qt.Key_Control and not event.isAutoRepeat():
+                self._finish_push_to_talk()
+        elif event.type() == QEvent.ApplicationDeactivate:
+            self._cancel_push_to_talk()
+        return super().eventFilter(watched, event)
+
+    def _start_push_to_talk(self):
+        if self._ptt_active or self.is_generating or self.voice_mode_enabled:
+            return
+        worker = getattr(self, "speech_worker", None)
+        if worker is not None and worker.isRunning():
+            return
+        self._stop_wake_word()
+        self._ptt_active = True
+        self._ptt_worker = SpeechWorker(silence_timeout=25.0, max_duration=90.0)
+        self._ptt_worker.text_recognized.connect(self.on_voice_recognized)
+        self._ptt_worker.volume_level.connect(self.voice_btn.update_waves)
+        self.speech_worker = self._ptt_worker
+        self.voice_btn.set_recording_state(True)
+        self.set_status("RECORDING · ОТПУСТИТЕ CTRL ДЛЯ ОТПРАВКИ")
+        play_sound("ready")
+
+    def _finish_push_to_talk(self):
+        if not self._ptt_active:
+            return
+        self._ptt_active = False
+        worker = self._ptt_worker
+        if worker is not None and worker.isRunning():
+            worker.stop_recording()
+        self.set_status("RECOGNIZING · ОБРАБОТКА РЕЧИ")
+
+    def _cancel_push_to_talk(self):
+        if not self._ptt_active:
+            return
+        self._ptt_active = False
+        worker = self._ptt_worker
+        self._ptt_worker = None
+        if worker is not None and worker.isRunning():
+            worker.stop_recording()
+        self.voice_btn.set_recording_state(False)
+        if not self.is_generating:
+            self.set_status("ONLINE")
+        self._start_wake_word()
 
     def _install_shortcuts(self):
         self._nexus_shortcuts = []
@@ -7745,6 +7807,8 @@ class NexusWindow(QMainWindow, QObject):
 
     @Slot(str)
     def on_voice_recognized(self, text: str):
+        self._ptt_active = False
+        self._ptt_worker = None
         self.voice_btn.set_recording_state(False)
         self._start_wake_word()
 
