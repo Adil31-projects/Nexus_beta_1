@@ -1,5 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
+import re
 from .config import *
 from .config import (
     _UNAVAILABLE_MODELS,
@@ -51,537 +52,191 @@ except ImportError:
 # ═══════════════════════════════════════════════════════
 
 class JarvisTheme:
-    """Общая палитра и стили окон Nexus."""
+    """Minimal monochrome Nexus design system; legacy names remain API-compatible."""
 
-    # Фоны
-    BG_DEEP       = "#03060a"      # почти чёрный с синим оттенком
-    BG_PANEL      = "#060d18"      # панели
-    BG_FIELD      = "#091525"      # поля ввода
-    BG_GLASS      = "rgba(6,20,40,210)"
+    BG_DEEP = "#111111"
+    BG_PANEL = "#1b1b1b"
+    BG_FIELD = "#242424"
+    BG_GLASS = "#1b1b1b"
 
-    # Акценты
-    CYAN          = "#00d4ff"      # основной HUD-цвет
-    CYAN_DIM      = "#0088aa"
-    CYAN_GLOW     = "rgba(0,212,255,40)"
-    BLUE          = "#1a6fff"
-    BLUE_DARK     = "#0d3a8c"
-    GOLD          = "#ffd166"      # предупреждения / агент думает
-    RED_ALERT     = "#ff3860"      # ошибки / стоп
-    GREEN_OK      = "#00e676"      # успех
+    # CYAN is retained as a compatibility alias for the current theme accent.
+    CYAN = "#f2f2f2"
+    CYAN_DIM = "#b8b8b8"
+    CYAN_GLOW = "rgba(255,255,255,0)"
+    BLUE = "#f2f2f2"
+    BLUE_DARK = "#1b1b1b"
+    GOLD = "#d0d0d0"
+    RED_ALERT = "#e05252"
+    GREEN_OK = "#b8b8b8"
 
-    # Текст
-    TEXT_BRIGHT   = "#e8f4fd"
-    TEXT_MID      = "#7ab8d4"
-    TEXT_DIM      = "#3a6a80"
-    TEXT_MUTED    = "#1e3a4a"
+    TEXT_BRIGHT = "#f2f2f2"
+    TEXT_MID = "#c4c4c4"
+    TEXT_DIM = "#858585"
+    TEXT_MUTED = "#858585"
 
-    # Бордеры
-    BORDER        = "#0d4060"
-    BORDER_BRIGHT = "#00aacc"
-    BORDER_GLOW   = "#00d4ff"
-    CONTRAST_SECONDARY = "#ffff00"
+    BORDER = "#383838"
+    BORDER_BRIGHT = "#666666"
+    BORDER_GLOW = "#666666"
+    CONTRAST_SECONDARY = "#ffffff"
 
-    # Шрифт — если Rajdhani/Orbitron не установлены, падаем на системный моноширинный
-    FONT_UI       = "Rajdhani"
-    FONT_MONO     = "Consolas"
-    FONT_ALT      = "Orbitron"
+    FONT_UI = "Sans Serif"
+    FONT_MONO = "Monospace"
+    FONT_ALT = "Sans Serif"
 
+    # Tuple layout intentionally preserved for existing settings UI consumers.
     PRESETS = {
-        "Тёмная": ("#10141b", "#171e28", "#0d1219", "#4dc9f6", "#2898c8", "#dce7f2", "#9aabba", "#536779", "#283747"),
-        "Светлая": ("#f5f5f7", "#ffffff", "#ececf1", "#007aff", "#0062cc", "#1d1d1f", "#515154", "#8e8e93", "#e5e5ea"),
-        "Океан": ("#071923", "#0d2634", "#091e2a", "#36d6c5", "#18a99f", "#e0f5f3", "#9cc9c6", "#568783", "#1b474b"),
-        "Лес": ("#101a15", "#19271f", "#111f17", "#83d483", "#4aa867", "#e5f1e6", "#abc6ad", "#6e8a73", "#304b37"),
-        "Аметист": ("#171321", "#231b32", "#1b1529", "#c19aff", "#9570df", "#eee6fa", "#b9a9cf", "#817393", "#46375a"),
-        "Закат": ("#211713", "#30221a", "#271b15", "#ffb86b", "#e78b47", "#fff0e2", "#d2b49c", "#9b7a60", "#604331"),
-        "Роза": ("#21161d", "#30202a", "#281a24", "#ff8fb1", "#dd628c", "#f9e8ee", "#d0a9b6", "#987482", "#593443"),
-        "Контрастная": ("#000000", "#111111", "#080808", "#ffff00", "#ffff00", "#ffffff", "#eeeeee", "#bbbbbb", "#777777"),
+        "Тёмная": ("#111111", "#1b1b1b", "#242424", "#f2f2f2", "#c8c8c8",
+                    "#f2f2f2", "#c4c4c4", "#858585", "#383838"),
+        "Светлая": ("#f5f5f7", "#ffffff", "#ececf1", "#007aff", "#0062cc",
+                     "#1d1d1f", "#515154", "#8e8e93", "#d2d2d7"),
+        "Контрастная": ("#000000", "#000000", "#080808", "#ffffff", "#ffffff",
+                         "#ffffff", "#ffffff", "#d0d0d0", "#ffffff"),
     }
 
     @classmethod
     def set_preset(cls, theme: str, contrast_secondary: str = None):
-        """Обновляет цвета всех виджетов и элементов HUD под выбранную тему."""
-        values = cls.PRESETS.get(theme, cls.PRESETS["Тёмная"])
+        """Apply one of the three supported palettes without changing app logic."""
+        if theme not in cls.PRESETS:
+            theme = "Тёмная"
+        values = cls.PRESETS[theme]
         (cls.BG_DEEP, cls.BG_PANEL, cls.BG_FIELD, cls.CYAN, cls.CYAN_DIM,
          cls.TEXT_BRIGHT, cls.TEXT_MID, cls.TEXT_DIM, cls.BORDER) = values
-        if contrast_secondary and re.fullmatch(r"#[0-9a-fA-F]{6}", str(contrast_secondary)):
-            cls.CONTRAST_SECONDARY = str(contrast_secondary).lower()
-        if theme == "Контрастная":
-            cls.CYAN = cls.CONTRAST_SECONDARY
-            cls.CYAN_DIM = cls.CONTRAST_SECONDARY
+        if theme == "Контрастная" and contrast_secondary and re.fullmatch(
+            r"#[0-9a-fA-F]{6}", str(contrast_secondary)
+        ):
+            # High-contrast mode remains monochrome by design.
+            cls.CYAN = cls.CYAN_DIM = "#ffffff"
         cls.BG_GLASS = cls.BG_PANEL
         cls.BLUE = cls.CYAN
         cls.BLUE_DARK = cls.BG_PANEL
-        cls.GOLD = cls.CYAN
-        cls.GREEN_OK = cls.CYAN
-        cls.RED_ALERT = "#ff5b67" if theme != "Контрастная" else "#ff5555"
+        cls.GOLD = cls.TEXT_MID
+        cls.GREEN_OK = cls.TEXT_BRIGHT
+        cls.RED_ALERT = "#ff6b6b" if theme != "Контрастная" else "#ffffff"
         cls.TEXT_MUTED = cls.TEXT_DIM
         cls.BORDER_BRIGHT = cls.CYAN_DIM
-        cls.BORDER_GLOW = cls.CYAN
+        cls.BORDER_GLOW = cls.BORDER
 
     @staticmethod
     def rgba(color: str, opacity: float) -> str:
         rgb = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
-        return f"rgba({rgb[0]},{rgb[1]},{rgb[2]},{round(255 * opacity)})"
+        alpha = max(0, min(255, round(255 * opacity)))
+        return f"rgba({rgb[0]},{rgb[1]},{rgb[2]},{alpha})"
 
     @staticmethod
     def qss() -> str:
-        """Возвращает общую таблицу стилей для всего приложения."""
+        """Flat, restrained stylesheet shared by all Nexus widgets."""
         c = JarvisTheme
         return f"""
-/* ── Основа ─────────────────────────────────────────── */
-QMainWindow, QWidget#centralWidget {{
-    background: {c.BG_DEEP};
-    color: {c.TEXT_BRIGHT};
-    font-family: '{c.FONT_UI}', '{c.FONT_MONO}', monospace;
-    font-size: 14px;
+QMainWindow, QWidget#centralWidget, QDialog {{
+    background: {c.BG_DEEP}; color: {c.TEXT_BRIGHT};
+    font-family: '{c.FONT_UI}'; font-size: 14px;
 }}
-
-QWidget {{
-    color: {c.TEXT_BRIGHT};
-    font-size: 14px;
+QWidget {{ color: {c.TEXT_BRIGHT}; font-family: '{c.FONT_UI}'; font-size: 14px; }}
+QWidget#sidebarWidget, QFrame#composerFrame {{
+    background: {c.BG_PANEL}; border: 1px solid {c.BORDER}; border-radius: 8px;
 }}
-
-/* ── Боковая панель ──────────────────────────────────── */
-#sidebarWidget {{
-    background: {c.BG_PANEL};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
+#nexusSidebarTitle, #nexusTitle {{
+    color: {c.TEXT_BRIGHT}; font-family: '{c.FONT_UI}';
+    font-size: 20px; font-weight: 650; letter-spacing: 1px;
 }}
-
-/* ── Заголовок Nexus ─────────────────────────────────── */
-#nexusSidebarTitle {{
-    color: {c.CYAN};
-    font-family: '{c.FONT_ALT}', '{c.FONT_UI}', monospace;
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: 4px;
+#nexusSubtitle, #voiceModeHint {{ color: {c.TEXT_DIM}; font-size: 11px; }}
+#statusLabel {{ color: {c.GREEN_OK}; font-size: 12px; font-weight: 600; }}
+QListWidget, QTextBrowser {{
+    background: {c.BG_DEEP}; color: {c.TEXT_BRIGHT}; border: none;
+    selection-background-color: {c.rgba(c.CYAN, .18)};
 }}
-#nexusTitle {{
-    color: {c.CYAN};
-    font-family: '{c.FONT_ALT}', '{c.FONT_UI}', monospace;
-    font-size: 22px;
-    font-weight: 800;
-    letter-spacing: 6px;
+QListWidget::item {{ padding: 9px 10px; border-radius: 5px; margin: 1px 2px; }}
+QListWidget::item:selected {{ background: {c.BG_PANEL}; color: {c.CYAN}; }}
+QListWidget::item:hover {{ background: {c.BG_FIELD}; }}
+QLineEdit, QTextEdit, QComboBox, #chatSearch {{
+    background: {c.BG_FIELD}; color: {c.TEXT_BRIGHT};
+    border: 1px solid {c.BORDER}; border-radius: 7px; padding: 9px 11px;
+    selection-background-color: {c.CYAN}; selection-color: {c.BG_DEEP};
 }}
-#nexusSubtitle {{
-    color: {c.TEXT_MID};
-    font-size: 10px;
-    letter-spacing: 3px;
-    font-weight: 400;
-}}
-
-/* ── Статус ──────────────────────────────────────────── */
-#statusLabel {{
-    color: {c.GREEN_OK};
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 2px;
-}}
-
-/* ── Список чатов ────────────────────────────────────── */
-QListWidget {{
-    background: transparent;
-    color: {c.TEXT_MID};
-    border: none;
-    font-size: 13px;
-    outline: none;
-}}
-QListWidget::item {{
-    padding: 9px 10px;
-    border-radius: 3px;
-    margin: 1px 2px;
-    border-left: 2px solid transparent;
-}}
-QListWidget::item:selected {{
-    background: {c.rgba(c.CYAN, 0.12)};
-    color: {c.CYAN};
-    border-left: 2px solid {c.CYAN};
-}}
-QListWidget::item:hover {{
-    background: {c.rgba(c.CYAN, 0.07)};
-    color: {c.TEXT_BRIGHT};
-}}
-
-/* ── Чат ─────────────────────────────────────────────── */
-QTextBrowser {{
-    background: {c.BG_DEEP};
-    color: {c.TEXT_BRIGHT};
-    border: none;
-    font-size: 15px;
-    padding: 20px;
-    selection-background-color: {c.rgba(c.CYAN, 0.25)};
-}}
-
-/* ── Поля ввода ──────────────────────────────────────── */
-QLineEdit, QTextEdit {{
-    background: {c.BG_FIELD};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 10px 12px;
-    selection-background-color: {c.rgba(c.CYAN, 0.3)};
-    font-family: '{c.FONT_UI}', monospace;
-}}
-QLineEdit:focus, QTextEdit:focus {{
+QLineEdit:focus, QTextEdit:focus, QComboBox:focus, #chatSearch:focus {{
     border: 1px solid {c.CYAN};
-    background: {c.rgba(c.CYAN, 0.04)};
 }}
-QLineEdit::placeholder {{
-    color: {c.TEXT_DIM};
-}}
-
-/* Общее поле ввода с встроенными кнопками */
-QFrame#composerFrame {{
-    background: {c.BG_FIELD};
-    border: 1px solid {c.BORDER};
-    border-radius: 26px;
-}}
-QLineEdit#chatInput {{
-    background: transparent;
-    border: none;
-    border-radius: 0;
-    padding: 0 8px;
-    font-size: 15px;
-}}
-QLineEdit#chatInput:focus {{
-    border: none;
-    background: transparent;
-}}
-QPushButton#composerIconButton {{
-    background: transparent;
-    border: none;
-    border-radius: 18px;
-    padding: 0;
-}}
-QPushButton#composerIconButton:hover {{
-    background: {c.rgba(c.CYAN, 0.12)};
-    border: none;
-}}
-QPushButton#composerIconButton:checked {{
-    background: {c.rgba(c.CYAN, 0.18)};
-    border: none;
-}}
-
-/* ── Кнопки ──────────────────────────────────────────── */
+QLineEdit#chatInput {{ background: transparent; border: none; padding: 0 8px; }}
 QPushButton {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_MID};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 8px 14px;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 1px;
+    background: {c.BG_PANEL}; color: {c.TEXT_BRIGHT};
+    border: 1px solid {c.BORDER}; border-radius: 7px;
+    padding: 8px 13px; font-size: 13px; font-weight: 500;
 }}
-QPushButton:hover {{
-    background: {c.rgba(c.CYAN, 0.10)};
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN_DIM};
+QPushButton:hover {{ background: {c.BG_FIELD}; border-color: {c.CYAN_DIM}; }}
+QPushButton:pressed {{ background: {c.BG_DEEP}; }}
+QPushButton:disabled {{ color: {c.TEXT_DIM}; border-color: {c.BORDER}; }}
+QPushButton#sendButton, QPushButton#primary {{
+    background: {c.CYAN}; color: {c.BG_DEEP};
+    border: 1px solid {c.CYAN}; font-weight: 650;
 }}
-QPushButton:pressed {{
-    background: {c.rgba(c.CYAN, 0.18)};
-    border: 1px solid {c.CYAN};
+QPushButton#sendButton:hover, QPushButton#primary:hover {{
+    background: {c.CYAN_DIM}; border-color: {c.CYAN_DIM};
 }}
-QPushButton:disabled {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_MUTED};
-    border: 1px solid {c.TEXT_MUTED};
-}}
-
-/* Кнопка отправки */
-QPushButton#sendButton {{
-    background: {c.CYAN};
-    color: #ffffff;
-    border: 1px solid {c.CYAN};
-    font-weight: 700;
-}}
-QPushButton#sendButton:hover {{
-    background: {c.CYAN_DIM};
-    border-color: {c.CYAN_DIM};
-    color: #ffffff;
-}}
-
-/* Основное действие в диалогах */
-QPushButton#primary {{
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-        stop:0 {c.BLUE_DARK}, stop:1 {c.rgba(c.CYAN, 0.55)});
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN_DIM};
-    font-weight: 700;
-    letter-spacing: 2px;
-}}
-QPushButton#primary:hover {{
-    background: {c.rgba(c.CYAN, 0.35)};
-    border: 1px solid {c.CYAN};
-    color: #ffffff;
-}}
-
-/* Computer Use кнопка активна */
 QPushButton#computerUseButton:checked {{
-    background: {c.rgba(c.CYAN, 0.15)};
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN};
+    background: {c.BG_FIELD}; color: {c.CYAN}; border-color: {c.CYAN};
 }}
-
-/* Стоп кнопка агента */
-QPushButton#agentStopButton {{
-    background: transparent;
-    border: none;
-    padding: 0;
+QPushButton#agentStopButton {{ background: transparent; border: none; padding: 0; }}
+QPushButton#agentStopButton:hover {{ background: {c.BG_FIELD}; }}
+QComboBox QAbstractItemView, QMenu {{
+    background: {c.BG_PANEL}; color: {c.TEXT_BRIGHT}; border: 1px solid {c.BORDER};
+    selection-background-color: {c.BG_FIELD}; outline: none;
 }}
-QPushButton#agentStopButton:hover {{
-    background: rgba(255,56,96,0.18);
-    border-radius: 8px;
-}}
-
-/* ── Комбобокс ───────────────────────────────────────── */
-QComboBox {{
-    background: {c.BG_FIELD};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 8px 12px;
-}}
-QComboBox:focus {{ border: 1px solid {c.CYAN}; }}
-QComboBox QAbstractItemView {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    selection-background-color: {c.rgba(c.CYAN, 0.18)};
-    outline: none;
-}}
-
-/* ── Скроллбар ───────────────────────────────────────── */
-QScrollBar:vertical {{
-    background: transparent;
-    width: 6px;
-    margin: 0;
-}}
-QScrollBar::handle:vertical {{
-    background: {c.BORDER};
-    border-radius: 3px;
-    min-height: 24px;
-}}
+QMenu::item {{ padding: 8px 18px; }}
+QMenu::item:selected {{ background: {c.BG_FIELD}; color: {c.CYAN}; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
+QScrollBar::handle:vertical {{ background: {c.BORDER}; border-radius: 4px; min-height: 24px; }}
 QScrollBar::handle:vertical:hover {{ background: {c.CYAN_DIM}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ height: 6px; background: transparent; }}
-QScrollBar::handle:horizontal {{
-    background: {c.BORDER};
-    border-radius: 3px;
-    min-width: 24px;
-}}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
-
-/* ── Слайдер ─────────────────────────────────────────── */
-QSlider::groove:horizontal {{
-    height: 3px;
-    background: {c.BORDER};
-    border-radius: 2px;
-}}
-QSlider::sub-page:horizontal {{
-    background: {c.CYAN};
-    border-radius: 2px;
-}}
-QSlider::handle:horizontal {{
-    background: {c.CYAN};
-    width: 13px;
-    margin: -5px 0;
-    border-radius: 7px;
-    border: 1px solid {c.BG_DEEP};
-}}
-
-/* ── Прогресс ────────────────────────────────────────── */
-QProgressBar {{
-    background: {c.BG_FIELD};
-    border: 1px solid {c.BORDER};
-    border-radius: 3px;
-    height: 6px;
-    text-align: center;
-    color: transparent;
-}}
-QProgressBar::chunk {{
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-        stop:0 {c.BLUE}, stop:1 {c.CYAN});
-    border-radius: 3px;
-}}
-
-/* ── Меню ────────────────────────────────────────────── */
-QMenu {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 4px;
-}}
-QMenu::item {{ padding: 8px 20px; border-radius: 3px; }}
-QMenu::item:selected {{
-    background: {c.rgba(c.CYAN, 0.14)};
-    color: {c.CYAN};
-}}
-QMenu::separator {{
-    height: 1px;
-    background: {c.BORDER};
-    margin: 3px 8px;
-}}
-
-/* ── Тултип ──────────────────────────────────────────── */
-QToolTip {{
-    background: {c.BG_PANEL};
-    color: {c.CYAN};
-    border: 1px solid {c.CYAN_DIM};
-    padding: 5px 8px;
-    border-radius: 3px;
-    font-size: 12px;
-}}
-
-/* ── Чекбокс ─────────────────────────────────────────── */
+QScrollBar:horizontal {{ height: 8px; background: transparent; }}
+QScrollBar::handle:horizontal {{ background: {c.BORDER}; border-radius: 4px; min-width: 24px; }}
+QSlider::groove:horizontal {{ height: 4px; background: {c.BORDER}; }}
+QSlider::sub-page:horizontal, QSlider::handle:horizontal {{ background: {c.CYAN}; }}
+QSlider::handle:horizontal {{ width: 14px; margin: -5px 0; border-radius: 7px; }}
+QProgressBar {{ background: {c.BG_FIELD}; border: 1px solid {c.BORDER}; border-radius: 4px; height: 7px; }}
+QProgressBar::chunk {{ background: {c.CYAN}; border-radius: 3px; }}
+QToolTip {{ background: {c.BG_PANEL}; color: {c.TEXT_BRIGHT}; border: 1px solid {c.BORDER}; padding: 5px 8px; }}
 QCheckBox {{ color: {c.TEXT_MID}; spacing: 8px; }}
-QCheckBox::indicator {{
-    width: 15px; height: 15px;
-    border: 1px solid {c.BORDER};
-    border-radius: 3px;
-    background: {c.BG_FIELD};
-}}
-QCheckBox::indicator:checked {{
-    background: {c.CYAN};
-    border-color: {c.CYAN};
-}}
-
-/* ── Диалоги ─────────────────────────────────────────── */
-QDialog {{
-    background: {c.BG_PANEL};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-}}
-QLabel {{ color: {c.TEXT_MID}; font-size: 13px; }}
-
-/* ── Вложения ────────────────────────────────────────── */
-QFrame#attachmentChip {{
-    background: {c.rgba(c.CYAN, 0.07)};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-}}
-#chipBadge {{
-    background: {c.rgba(c.CYAN, 0.25)};
-    color: {c.CYAN};
-    border-radius: 3px;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 1px;
-}}
+QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c.BORDER}; border-radius: 3px; background: {c.BG_FIELD}; }}
+QCheckBox::indicator:checked {{ background: {c.CYAN}; border-color: {c.CYAN}; }}
+QLabel {{ color: {c.TEXT_MID}; }}
+QFrame#attachmentChip {{ background: {c.BG_PANEL}; border: 1px solid {c.BORDER}; border-radius: 5px; }}
+#chipBadge {{ background: {c.BG_FIELD}; color: {c.CYAN}; border-radius: 3px; font-size: 10px; }}
 #chipName {{ color: {c.TEXT_MID}; font-size: 12px; }}
-
-/* ── HUD-специфичные виджеты ─────────────────────────── */
-#hudStatusBar {{
-    background: {c.BG_PANEL};
-    border-top: 1px solid {c.BORDER};
-    border-radius: 0px;
-}}
-#hudTaskLabel {{
-    color: {c.CYAN};
-    font-size: 12px;
-    letter-spacing: 2px;
-    font-weight: 600;
-}}
-#hudStepLabel {{
-    color: {c.GOLD};
-    font-size: 11px;
-    letter-spacing: 1px;
-}}
-
-/* ── Голосовой режим ─────────────────────────────────── */
-#voiceSubtitleLabel {{
-    color: {c.CYAN};
-    font-size: 13px;
-    padding: 8px 12px;
-    background: {c.BG_PANEL};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-}}
-#voiceModeHint {{
-    color: {c.TEXT_DIM};
-    font-size: 11px;
-    letter-spacing: 1px;
-}}
-
-/* ── Поиск ───────────────────────────────────────────── */
-#chatSearch {{
-    background: {c.BG_FIELD};
-    color: {c.TEXT_BRIGHT};
-    border: 1px solid {c.BORDER};
-    border-radius: 4px;
-    padding: 8px 12px;
-    font-size: 13px;
-}}
-#chatSearch:focus {{ border-color: {c.CYAN}; }}
+#hudStatusBar {{ background: {c.BG_PANEL}; border-top: 1px solid {c.BORDER}; }}
+#hudTaskLabel {{ color: {c.TEXT_BRIGHT}; font-size: 12px; font-weight: 600; }}
+#hudStepLabel {{ color: {c.TEXT_MID}; font-size: 11px; }}
+#voiceSubtitleLabel {{ color: {c.TEXT_BRIGHT}; background: {c.BG_PANEL}; border: 1px solid {c.BORDER}; border-radius: 6px; padding: 8px 12px; }}
 """
 
-
 def _settings_theme_stylesheet(theme: str, contrast_secondary: str = None) -> str:
+    """Flat settings-dialog styling using the same three theme palettes."""
     palette = JarvisTheme.PRESETS.get(theme, JarvisTheme.PRESETS["Тёмная"])
     background, panel, field, accent, accent_dim, text, text_mid, _text_dim, border = palette
-    if theme == "Контрастная" and re.fullmatch(r"#[0-9a-fA-F]{6}", str(contrast_secondary or "")):
-        accent = accent_dim = contrast_secondary
     accent_color = QColor(accent)
     accent_text = "#000000" if accent_color.lightness() >= 150 else "#ffffff"
-    accent_rgba = f"rgba({accent_color.red()},{accent_color.green()},{accent_color.blue()},0.12)"
-
     return f"""
-        QDialog {{ background: {background}; color: {text}; }}
-        QWidget {{ color: {text}; }}
-        QWidget#settingsContent {{ background: {background}; }}
-        QLabel {{ color: {text}; font-size: 14px; background: transparent; }}
-        QLabel#settingsIntro {{
-            padding: 13px; border-radius: 12px; background: {accent_rgba}; font-size: 13px;
-        }}
+        QDialog, QWidget#settingsContent {{ background: {background}; color: {text}; }}
+        QWidget, QLabel {{ color: {text}; font-family: 'Sans Serif'; font-size: 14px; }}
         QComboBox, QLineEdit, QTextEdit {{
             background: {field}; color: {text}; border: 1px solid {border};
-            border-radius: 9px; padding: 8px 10px; min-height: 20px;
+            border-radius: 7px; padding: 8px 10px;
             selection-background-color: {accent}; selection-color: {accent_text};
         }}
-        QComboBox:hover, QLineEdit:hover, QTextEdit:hover {{ border-color: {accent_dim}; }}
         QComboBox:focus, QLineEdit:focus, QTextEdit:focus {{ border: 1px solid {accent}; }}
-        QComboBox QAbstractItemView {{
-            background: {field}; color: {text}; border: 1px solid {border};
-            selection-background-color: {accent}; selection-color: {accent_text};
-            outline: none; padding: 4px;
-        }}
-        QSlider::groove:horizontal {{ background: {border}; height: 6px; border-radius: 3px; }}
-        QSlider::sub-page:horizontal {{ background: {accent}; height: 6px; border-radius: 3px; }}
-        QSlider::add-page:horizontal {{ background: {panel}; height: 6px; border-radius: 3px; }}
-        QSlider::handle:horizontal {{
-            background: {accent}; border: 2px solid {background};
-            width: 17px; height: 17px; margin: -6px 0; border-radius: 9px;
-        }}
         QPushButton {{
             background: {panel}; color: {text}; border: 1px solid {border};
-            border-radius: 8px; padding: 8px 13px; font-size: 14px;
+            border-radius: 7px; padding: 8px 13px;
         }}
         QPushButton:hover {{ background: {field}; border-color: {accent_dim}; }}
-        QPushButton:pressed {{ background: {border}; }}
-        QPushButton#primary {{
-            background: {accent}; color: {accent_text}; border: 1px solid {accent};
-            font-weight: 700;
-        }}
-        QPushButton#primary:hover {{ background: {accent_dim}; border-color: {accent_dim}; }}
+        QPushButton#primary {{ background: {accent}; color: {accent_text}; border-color: {accent}; }}
         QCheckBox {{ color: {text}; spacing: 8px; }}
-        QCheckBox::indicator {{
-            width: 17px; height: 17px; border: 1px solid {border};
-            border-radius: 4px; background: {field};
-        }}
-        QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; }}
-        QGroupBox {{
-            color: {text}; border: 1px solid {border}; border-radius: 10px;
-            margin-top: 12px; padding: 12px;
-        }}
-        QGroupBox::title {{
-            color: {text}; subcontrol-origin: margin; left: 12px;
-            padding: 0 5px; background: {background};
-        }}
+        QSlider::groove:horizontal {{ background: {border}; height: 4px; }}
+        QSlider::sub-page:horizontal {{ background: {accent}; }}
+        QSlider::handle:horizontal {{ background: {accent}; width: 14px; margin: -5px 0; border-radius: 7px; }}
+        QGroupBox {{ color: {text}; border: 1px solid {border}; border-radius: 8px; margin-top: 12px; padding: 12px; }}
         QScrollArea {{ background: transparent; border: none; }}
-        QScrollBar:vertical {{ background: {panel}; width: 10px; margin: 2px; border-radius: 5px; }}
-        QScrollBar::handle:vertical {{ background: {border}; min-height: 30px; border-radius: 5px; }}
-        QScrollBar::handle:vertical:hover {{ background: {text_mid}; }}
+        QScrollBar:vertical {{ background: {panel}; width: 8px; }}
+        QScrollBar::handle:vertical {{ background: {border}; min-height: 28px; border-radius: 4px; }}
     """
 
 
@@ -597,13 +252,8 @@ def apply_nexus_theme(theme: str = "Тёмная", app: "QApplication" = None, c
     for widget in app.topLevelWidgets():
         widget.setStyleSheet(JarvisTheme.qss())
     # Задаём шрифт по умолчанию
-    available = set(QFontDatabase.families())
-    family = next((
-        candidate for candidate in ("Rajdhani", "Orbitron", "Inter", "Noto Sans", "DejaVu Sans")
-        if candidate in available
-    ), "Sans Serif")
-    font = QFont(family, 12)
-    app.setFont(font)
+    # Portable Qt system font; do not depend on optional display fonts.
+    app.setFont(QFont("Sans Serif", 10))
 
 
 def apply_jarvis_theme(app: "QApplication"):
@@ -623,52 +273,14 @@ def style_nexus_window(widget, theme: str = "Тёмная"):
 
 if QT_AVAILABLE:
     class HUDCornerWidget(QWidget):
-        """Анимированные угловые дуги интерфейса."""
+        """Legacy compatibility placeholder; decorative corner graphics are removed."""
 
         def __init__(self, corner: str = "tl", size: int = 60, parent=None):
             super().__init__(parent)
-            self.corner = corner   # "tl" / "tr" / "bl" / "br"
+            self.corner = corner
             self.setFixedSize(size, size)
             self.setAttribute(Qt.WA_TransparentForMouseEvents)
-            self.setAttribute(Qt.WA_TranslucentBackground)
-            self._angle = 0.0
-            self._timer = QTimer(self)
-            self._timer.timeout.connect(self._tick)
-            self._timer.start(50)
-
-        def _tick(self):
-            self._angle = (self._angle + 1.5) % 360
-            self.update()
-
-        def paintEvent(self, event):
-            p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            w, h = self.width(), self.height()
-
-            c = JarvisTheme
-            # Угловые линии
-            pen = QPen(QColor(c.CYAN_DIM), 1.5)
-            p.setPen(pen)
-            L = min(w, h) * 0.55
-            if self.corner == "tl":
-                p.drawLine(0, int(L), 0, 0); p.drawLine(0, 0, int(L), 0)
-            elif self.corner == "tr":
-                p.drawLine(w, int(L), w, 0); p.drawLine(w, 0, w - int(L), 0)
-            elif self.corner == "bl":
-                p.drawLine(0, h - int(L), 0, h); p.drawLine(0, h, int(L), h)
-            elif self.corner == "br":
-                p.drawLine(w, h - int(L), w, h); p.drawLine(w, h, w - int(L), h)
-
-            # Маленькая вращающаяся дуга
-            arc_pen = QPen(QColor(c.CYAN), 1.5)
-            arc_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(arc_pen)
-            r = int(min(w, h) * 0.32)
-            cx, cy = w // 2, h // 2
-            start_a = int(self._angle * 16)
-            span_a = 90 * 16
-            p.drawArc(cx - r, cy - r, r * 2, r * 2, start_a, span_a)
-            p.end()
+            self.hide()
 
 
     class HUDArcWidget(QWidget):
@@ -709,7 +321,7 @@ if QT_AVAILABLE:
             self._battery_timer.start()
             self._timer = QTimer(self)
             self._timer.timeout.connect(self._tick)
-            self._timer.start(50)
+            self._timer.stop()  # No decorative radar animation
 
         def set_state(self, state: str):
             self._state = state
@@ -785,76 +397,22 @@ if QT_AVAILABLE:
             self.update()
 
         def paintEvent(self, event):
+            # Functional, static status indicator; no rings, radar ticks or glow.
             p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            w, h = self.width(), self.height()
-            cx, cy = w / 2, h / 2
-            r_outer = min(w, h) / 2 - 4
-
-            color_hex = self.STATE_COLORS.get(self._state, JarvisTheme.CYAN_DIM)
-            color = QColor(color_hex)
-
-            pulse = (math.sin(self._pulse) + 1.0) / 2.0
-            glow = QColor(color); glow.setAlpha(int(45 + 70 * pulse))
-            p.setPen(Qt.NoPen)
-            halo = QRadialGradient(QPointF(cx, cy), r_outer + 5)
-            halo.setColorAt(0.52, QColor(color.red(), color.green(), color.blue(), int(12 + 18 * pulse)))
-            halo.setColorAt(0.82, QColor(color.red(), color.green(), color.blue(), int(8 + 10 * pulse)))
-            halo.setColorAt(1.0, QColor(color.red(), color.green(), color.blue(), 0))
-            p.setBrush(halo); p.drawEllipse(QPointF(cx, cy), r_outer + 5, r_outer + 5)
-            p.setBrush(QColor(7, 18, 28, 210)); p.drawEllipse(QPointF(cx, cy), r_outer * 0.56, r_outer * 0.56)
-            core_glow = QRadialGradient(QPointF(cx, cy), r_outer * 0.55)
-            core_glow.setColorAt(0, QColor(color.red(), color.green(), color.blue(), int(12 + 18 * pulse)))
-            core_glow.setColorAt(1, QColor(4, 12, 20, 220))
-            p.setBrush(core_glow); p.drawEllipse(QPointF(cx, cy), r_outer * 0.52, r_outer * 0.52)
-            p.setBrush(Qt.NoBrush); p.setPen(QPen(glow, 1.0))
-            p.drawEllipse(QPointF(cx, cy), r_outer, r_outer)
-            inner_pen = QPen(QColor(color.red(), color.green(), color.blue(), 105), 1.1)
-            inner_pen.setCapStyle(Qt.RoundCap); p.setPen(inner_pen)
-            p.drawArc(QRectF(cx-r_outer*.72, cy-r_outer*.72, r_outer*1.44, r_outer*1.44),
-                      int(self._angle * 12), int(235 * 16))
-            arc_pen = QPen(color, 3.2 + pulse * 0.8)
-            arc_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(arc_pen)
-            margin = 8
-            rect = QRectF(margin, margin, w - margin * 2, h - margin * 2)
-
-            if self._state == self.STATE_RUNNING:
-                span = 240 * 16
-            elif self._state == self.STATE_THINKING:
-                span = int((120 + 80 * math.sin(self._pulse * 2)) * 16)
-            elif self._state == self.STATE_DONE:
-                span = 360 * 16
-            elif self._state == self.STATE_ERROR:
-                span = 60 * 16
-            else:
-                span = 60 * 16
-
-            start = int(-self._angle * 16) if self._state != self.STATE_DONE else 0
-            p.drawArc(rect, start, span)
-            p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 100), 1.0))
-            for deg in range(0, 360, 15):
-                rad = math.radians(deg)
-                r1, r2 = r_outer - (7 if deg % 45 == 0 else 4), r_outer - 1
-                p.drawLine(QPointF(cx+r1*math.cos(rad), cy+r1*math.sin(rad)),
-                           QPointF(cx+r2*math.cos(rad), cy+r2*math.sin(rad)))
-            if self._state in (self.STATE_RUNNING, self.STATE_THINKING):
-                rad = math.radians(90 - self._angle * 1.6)
-                p.setPen(Qt.NoPen); p.setBrush(QColor(225, 255, 255, 220))
-                p.drawEllipse(QPointF(cx+(r_outer-4)*math.cos(rad), cy-(r_outer-4)*math.sin(rad)), 2.1, 2.1)
-
-            # Маленькие точки по контуру
-            if self._state in (self.STATE_RUNNING, self.STATE_THINKING):
-                dot_pen = QPen(color, 2.5)
-                dot_pen.setCapStyle(Qt.RoundCap)
-                p.setPen(dot_pen)
-                dot_r = r_outer - 2
-                for deg in range(0, 360, 45):
-                    rad = math.radians(deg + self._angle)
-                    dx = cx + dot_r * math.cos(rad)
-                    dy = cy - dot_r * math.sin(rad)
-                    p.drawPoint(QPointF(dx, dy))
-
+            p.setRenderHint(QPainter.Antialiasing, False)
+            color = QColor(self.STATE_COLORS.get(self._state, JarvisTheme.TEXT_MID))
+            p.setPen(QPen(QColor(JarvisTheme.BORDER), 1))
+            p.setBrush(QColor(JarvisTheme.BG_PANEL))
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
+            p.setPen(color)
+            label = {
+                self.STATE_IDLE: "Готов",
+                self.STATE_THINKING: "Думаю",
+                self.STATE_RUNNING: "Работаю",
+                self.STATE_DONE: "Готово",
+                self.STATE_ERROR: "Ошибка",
+            }.get(self._state, "Nexus")
+            p.drawText(self.rect(), Qt.AlignCenter, label)
             p.end()
 
 
@@ -863,124 +421,23 @@ if QT_AVAILABLE:
 
         def paintEvent(self, event):
             p = QPainter(self)
-            p.setRenderHint(QPainter.Antialiasing)
-            cx, cy = self.width() / 2, self.height() / 2
-            radius = min(self.width(), self.height()) / 2 - 5
-            pulse = (math.sin(self._pulse) + 1.0) / 2.0
-            state_color = QColor(self.STATE_COLORS.get(self._state, JarvisTheme.CYAN_DIM))
-
+            p.setPen(QPen(QColor(JarvisTheme.BORDER), 1))
+            p.setBrush(QColor(JarvisTheme.BG_PANEL))
+            p.drawRect(1, 1, self.width() - 2, self.height() - 2)
+            p.setPen(QColor(JarvisTheme.TEXT_BRIGHT))
             if self._battery_percent is None:
-                battery_color = QColor(JarvisTheme.CYAN_DIM)
-            elif self._battery_percent <= 15:
-                battery_color = QColor(JarvisTheme.RED_ALERT)
-            elif self._battery_percent <= 30:
-                battery_color = QColor(JarvisTheme.GOLD)
+                label = "Питание"
             else:
-                battery_color = QColor(JarvisTheme.CYAN)
-
-            p.setPen(Qt.NoPen)
-            halo = QRadialGradient(QPointF(cx, cy), radius + 5)
-            halo.setColorAt(
-                0.5,
-                QColor(battery_color.red(), battery_color.green(), battery_color.blue(), int(12 + pulse * 18)),
-            )
-            halo.setColorAt(
-                0.85,
-                QColor(battery_color.red(), battery_color.green(), battery_color.blue(), int(6 + pulse * 12)),
-            )
-            halo.setColorAt(1.0, QColor(4, 12, 20, 0))
-            p.setBrush(halo)
-            p.drawEllipse(QPointF(cx, cy), radius + 5, radius + 5)
-
-            core_radius = radius * 0.56
-            core = QRadialGradient(QPointF(cx, cy), core_radius)
-            core.setColorAt(0.0, QColor(12, 36, 50, 238))
-            core.setColorAt(1.0, QColor(4, 12, 20, 225))
-            p.setBrush(core)
-            p.drawEllipse(QPointF(cx, cy), core_radius, core_radius)
-            p.setBrush(Qt.NoBrush)
-
-            outer_rect = QRectF(
-                cx - radius * 0.94, cy - radius * 0.94,
-                radius * 1.88, radius * 1.88,
-            )
-            state_color.setAlpha(75 if self._state == self.STATE_IDLE else int(145 + pulse * 65))
-            state_pen = QPen(state_color, 1.5)
-            state_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(state_pen)
-            p.drawArc(outer_rect, int((90 + self._angle) * 16), 82 * 16)
-            p.drawArc(outer_rect, int((250 - self._angle * 0.4) * 16), 30 * 16)
-
-            tick_color = QColor(battery_color)
-            tick_color.setAlpha(82)
-            p.setPen(QPen(tick_color, 1.0))
-            for degree in range(0, 360, 6):
-                angle = math.radians(degree - 90)
-                inner = radius * (0.85 if degree % 30 == 0 else 0.89)
-                outer = radius * 0.93
-                p.drawLine(
-                    QPointF(cx + inner * math.cos(angle), cy + inner * math.sin(angle)),
-                    QPointF(cx + outer * math.cos(angle), cy + outer * math.sin(angle)),
-                )
-
-            ring_radius = radius * 0.71
-            ring_rect = QRectF(
-                cx - ring_radius, cy - ring_radius, ring_radius * 2, ring_radius * 2
-            )
-            track_pen = QPen(QColor(48, 113, 137, 145), 8.0)
-            track_pen.setCapStyle(Qt.RoundCap)
-            p.setPen(track_pen)
-            p.drawArc(ring_rect, 90 * 16, -360 * 16)
-            if self._battery_percent is not None:
-                span = -int(360 * self._battery_percent / 100 * 16)
-                glow_color = QColor(battery_color)
-                glow_color.setAlpha(50)
-                p.setPen(QPen(glow_color, 14.0, Qt.SolidLine, Qt.RoundCap))
-                p.drawArc(ring_rect, 90 * 16, span)
-                p.setPen(QPen(battery_color, 7.0, Qt.SolidLine, Qt.RoundCap))
-                p.drawArc(ring_rect, 90 * 16, span)
-
-            inner_radius = radius * 0.54
-            inner_rect = QRectF(
-                cx - inner_radius, cy - inner_radius, inner_radius * 2, inner_radius * 2
-            )
-            inner_color = QColor(battery_color)
-            inner_color.setAlpha(115)
-            p.setPen(QPen(inner_color, 1.2))
-            p.drawEllipse(inner_rect)
-            p.setPen(QPen(state_color, 1.5, Qt.SolidLine, Qt.RoundCap))
-            p.drawArc(
-                inner_rect.adjusted(4, 4, -4, -4),
-                int((-90 + self._angle) * 16),
-                105 * 16,
-            )
-
-            number = str(self._battery_percent) if self._battery_percent is not None else "--"
-            number_font = QFont("Segoe UI", 31)
-            p.setFont(number_font)
-            number_width = p.fontMetrics().horizontalAdvance(number)
-            symbol_font = QFont("Segoe UI", 16)
-            p.setFont(symbol_font)
-            symbol_width = p.fontMetrics().horizontalAdvance("%")
-            text_width = number_width + symbol_width + 3
-            p.setPen(QColor(190, 248, 255))
-            p.setFont(number_font)
-            p.drawText(QPointF(cx - text_width / 2, cy + 10), number)
-            p.setFont(symbol_font)
-            p.drawText(QPointF(cx - text_width / 2 + number_width + 3, cy + 4), "%")
-            p.setPen(QColor(107, 190, 209, 195))
-            p.setFont(QFont("Segoe UI", 7))
-            p.drawText(
-                QRectF(cx - 36, cy + 17, 72, 14),
-                Qt.AlignHCenter | Qt.AlignVCenter,
-                "BATTERY",
-            )
+                label = f"Батарея {self._battery_percent}%"
+                p.setPen(QPen(QColor(JarvisTheme.BORDER), 1))
+                p.drawRect(22, self.height() // 2 + 8, self.width() - 44, 7)
+                p.fillRect(23, self.height() // 2 + 9,
+                           int((self.width() - 46) * max(0, min(100, self._battery_percent)) / 100),
+                           5, QColor(JarvisTheme.CYAN))
+                p.setPen(QColor(JarvisTheme.TEXT_BRIGHT))
+            p.drawText(self.rect().adjusted(4, 0, -4, -8), Qt.AlignCenter, label)
             p.end()
 
-
-    # ═══════════════════════════════════════════════════════
-    # HUD СТАТУС-БАР (нижняя полоска: задача / шаг / прогресс)
-    # ═══════════════════════════════════════════════════════
 
     class HUDStatusBar(QWidget):
         """Нижняя HUD-полоска: текущая задача агента, шаг, прогресс-бар."""
@@ -1103,7 +560,7 @@ if QT_AVAILABLE:
             self._pulse_dir = 1
             self._timer = QTimer(self)
             self._timer.timeout.connect(self._tick)
-            self._timer.start(33)   # ~30 fps is sufficient for a HUD cursor
+            self._timer.stop()  # Decorative cursor animation is disabled in the minimal theme
 
             # Подключаем внутренние сигналы к реальным реализациям,
             # которые будут выполняться в GUI-потоке (потому что сам
@@ -1118,14 +575,12 @@ if QT_AVAILABLE:
         # ── публичный потокобезопасный API ──────────────────────────────────
 
         def show_at(self, x: int, y: int, label: str = ""):
-            """Показать курсор в точке (x, y) с подписью label.
-            Безопасно вызывать из любого потока."""
-            self._sig_show_at.emit(int(x), int(y), label or "")
+            """Legacy API retained; the decorative agent crosshair is disabled."""
+            self.hide()
 
         def show_label(self, label: str = ""):
-            """Показать курсор у текущей позиции мыши (совместимо с cursor_show_cb(label)).
-            Безопасно вызывать из любого потока."""
-            self._sig_show_label.emit(label or "")
+            """Legacy API retained; no animated cursor overlay is displayed."""
+            self.hide()
 
         def hide_cursor(self):
             """Скрыть курсор. Безопасно вызывать из любого потока."""
@@ -2700,19 +2155,19 @@ class SettingsDialog(NexusDialog):
         layout.addWidget(QLabel(" Тема оформления:"))
         self.theme_combo = QComboBox()
         # Внутреннее значение темы всегда остаётся русским ключом.
-        for _theme in ["Тёмная", "Светлая", "Океан", "Лес", "Аметист", "Закат", "Роза", "Контрастная"]:
+        for _theme in ["Тёмная", "Светлая", "Контрастная"]:
             self.theme_combo.addItem(_theme, userData=_theme)
         _current_theme = current_settings.get("theme", "Тёмная")
         _theme_idx = self.theme_combo.findData(_current_theme)
         self.theme_combo.setCurrentIndex(_theme_idx if _theme_idx >= 0 else 0)
         layout.addWidget(self.theme_combo)
         contrast_row = QHBoxLayout()
-        self.contrast_color_label = QLabel("Второй цвет акцента:")
-        contrast_row.addWidget(self.contrast_color_label)
+        self.contrast_color_label = QLabel("Дополнительный цвет отключён в минималистичной теме.")
         self.contrast_color_button = QPushButton()
+        self.contrast_color_label.hide()
+        self.contrast_color_button.hide()
+        # Keep legacy attributes and signal handler for settings compatibility.
         self.contrast_color_button.clicked.connect(self._choose_contrast_secondary)
-        contrast_row.addWidget(self.contrast_color_button, 1)
-        layout.addLayout(contrast_row)
         self.theme_combo.currentIndexChanged.connect(self._apply_selected_theme)
         self._update_contrast_color_visibility()
 
@@ -4296,13 +3751,7 @@ class NexusQuickLauncher(QWidget):
         outline.setAlpha(outline_alpha)
 
         painter.setPen(Qt.NoPen)
-        if design in ("neon", "ocean", "amethyst", "sunset", "rose"):
-            halo = QRadialGradient(QPointF(cx, cy), 31)
-            halo.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 85))
-            halo.setColorAt(0.7, QColor(accent.red(), accent.green(), accent.blue(), 30))
-            halo.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
-            painter.setBrush(halo)
-            painter.drawEllipse(QPointF(cx, cy), 31, 31)
+        # Flat launcher surface: no radial glow or gradient.
 
         painter.setBrush(face)
         painter.setPen(QPen(outline, 1.2))
@@ -4315,10 +3764,6 @@ class NexusQuickLauncher(QWidget):
         painter.drawArc(ring, 90 * 16, -360 * 16)
         display_mode = self._display_mode()
         if percent is not None and show_battery_ring:
-            glow = QColor(accent)
-            glow.setAlpha(70)
-            painter.setPen(QPen(glow, 6.5, Qt.SolidLine, Qt.RoundCap))
-            painter.drawArc(ring, 90 * 16, -int(360 * percent / 100 * 16))
             painter.setPen(QPen(accent, 3.0, Qt.SolidLine, Qt.RoundCap))
             painter.drawArc(ring, 90 * 16, -int(360 * percent / 100 * 16))
 
@@ -4494,12 +3939,12 @@ class NexusWindow(QMainWindow, QObject):
         }
         _saved_theme = self.settings.get("theme", "Тёмная")
         self.settings["theme"] = _theme_aliases.get(_saved_theme, _saved_theme)
-        if self.settings.get("theme") == "Космическая":
-            self.settings["theme"] = "Аметист"
+        if self.settings.get("theme") in {"Космическая", "Океан", "Лес", "Аметист", "Закат", "Роза"}:
+            self.settings["theme"] = "Тёмная"
         if self.settings.get("theme") not in JarvisTheme.PRESETS:
             self.settings["theme"] = "Тёмная"
-        if str(self.settings.get("contrast_secondary", "")).lower() == "#00a3ff":
-            self.settings["contrast_secondary"] = "#ffff00"
+        # Legacy custom accent settings are retained on disk for compatibility,
+        # but the minimal monochrome theme intentionally ignores them.
         apply_nexus_theme(self.settings.get("theme", "Тёмная"), contrast_secondary=self.settings.get("contrast_secondary"))
 
         # Миграция настроек ИИ: раньше хранился только groq_api_key,
