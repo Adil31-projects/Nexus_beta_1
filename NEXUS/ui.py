@@ -4408,6 +4408,15 @@ class NexusWindow(QMainWindow, QObject):
             except Exception:
                 pass
             return
+        if config.get("error"):
+            message = str(config["error"])
+            if DEBUG:
+                print(f"[AI] {message}")
+            try:
+                self.statusBar().showMessage(message, 15000)
+            except Exception:
+                pass
+            return
         if not config["api_key"] and not provider.get("key_optional"):
             message = config.get("error") or f"API-ключ для {provider['label']} не задан."
             if DEBUG:
