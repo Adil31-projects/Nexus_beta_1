@@ -2127,6 +2127,107 @@ class SettingsDialog(NexusDialog):
         self.voice_combo.setCurrentIndex(_voice_idx)
         layout.addWidget(self.voice_combo)
 
+        # Облачные STT/TTS провайдеры используют отдельные ключи,
+        # которые шифруются тем же AES-GCM хранилищем, что и ключи ИИ.
+        self.voice_api_keys = {
+            str(k): str(v or "")
+            for k, v in (current_settings.get("voice_api_keys") or {}).items()
+        }
+
+        layout.addWidget(QLabel("Облачная озвучка (TTS)", objectName="sectionTitle"))
+        self.tts_provider_combo = QComboBox()
+        for _label, _value in (
+            ("Локальный голос (Silero / Piper / система)", "local"),
+            ("ElevenLabs", "elevenlabs"),
+            ("Fish Audio", "fish_audio"),
+        ):
+            self.tts_provider_combo.addItem(_label, userData=_value)
+        _tts_idx = self.tts_provider_combo.findData(current_settings.get("tts_provider", "local"))
+        self.tts_provider_combo.setCurrentIndex(max(0, _tts_idx))
+        layout.addWidget(QLabel("Провайдер озвучки:"))
+        layout.addWidget(self.tts_provider_combo)
+
+        layout.addWidget(QLabel("API-ключ TTS:"))
+        self.tts_api_key_input = QLineEdit()
+        self.tts_api_key_input.setEchoMode(QLineEdit.Password)
+        self.tts_api_key_input.setPlaceholderText("Ключ ElevenLabs или Fish Audio")
+        layout.addWidget(self.tts_api_key_input)
+
+        layout.addWidget(QLabel("Voice ID / Reference ID:"))
+        self.tts_voice_id_input = QComboBox()
+        self.tts_voice_id_input.setEditable(True)
+        self.tts_voice_id_input.setInsertPolicy(QComboBox.NoInsert)
+        self.tts_voice_id_input.setCurrentText(str(current_settings.get("tts_voice_id") or ""))
+        self.tts_voice_id_input.setToolTip("Загрузите список голосов или вставьте Voice ID / Reference ID вручную.")
+        layout.addWidget(self.tts_voice_id_input)
+        self.tts_load_voices_button = QPushButton("Загрузить мои голоса")
+        self.tts_load_voices_button.clicked.connect(self.load_tts_voices)
+        layout.addWidget(self.tts_load_voices_button)
+
+        layout.addWidget(QLabel("TTS model (необязательно):"))
+        self.tts_model_input = QLineEdit(str(current_settings.get("tts_model") or ""))
+        self.tts_model_input.setPlaceholderText("По умолчанию: eleven_multilingual_v2 / s3-pro")
+        layout.addWidget(self.tts_model_input)
+        self.tts_test_button = QPushButton("Проверить TTS API и прослушать тест")
+        self.tts_test_button.clicked.connect(self.test_tts_connection)
+        layout.addWidget(self.tts_test_button)
+
+        self.tts_provider_combo.currentIndexChanged.connect(
+            lambda *_: self.tts_api_key_input.setText(
+                self.voice_api_keys.get(self.tts_provider_combo.currentData() or "", "")
+            )
+        )
+        self.tts_api_key_input.textChanged.connect(
+            lambda value: self.voice_api_keys.__setitem__(
+                self.tts_provider_combo.currentData() or "local", value.strip()
+            )
+        )
+        self.tts_api_key_input.setText(
+            self.voice_api_keys.get(self.tts_provider_combo.currentData() or "", "")
+        )
+
+        layout.addWidget(QLabel("Распознавание речи (STT)", objectName="sectionTitle"))
+        self.stt_provider_combo = QComboBox()
+        for _label, _value in (
+            ("Локально · Vosk (без API)", "local"),
+            ("Google Speech (без отдельного ключа)", "google"),
+            ("OpenAI Whisper API", "openai"),
+            ("Groq Whisper API", "groq"),
+        ):
+            self.stt_provider_combo.addItem(_label, userData=_value)
+        _stt_idx = self.stt_provider_combo.findData(current_settings.get("stt_provider", "local"))
+        self.stt_provider_combo.setCurrentIndex(max(0, _stt_idx))
+        layout.addWidget(QLabel("Провайдер распознавания:"))
+        layout.addWidget(self.stt_provider_combo)
+
+        layout.addWidget(QLabel("API-ключ STT (OpenAI или Groq):"))
+        self.stt_api_key_input = QLineEdit()
+        self.stt_api_key_input.setEchoMode(QLineEdit.Password)
+        self.stt_api_key_input.setPlaceholderText("Используется отдельный ключ voice_api_keys")
+        layout.addWidget(self.stt_api_key_input)
+
+        layout.addWidget(QLabel("STT model (необязательно):"))
+        self.stt_model_input = QLineEdit(str(current_settings.get("stt_model") or ""))
+        self.stt_model_input.setPlaceholderText("По умолчанию: whisper-1 / whisper-large-v3-turbo")
+        layout.addWidget(self.stt_model_input)
+        self.stt_test_button = QPushButton("Проверить STT API-ключ")
+        self.stt_test_button.clicked.connect(self.test_stt_connection)
+        layout.addWidget(self.stt_test_button)
+
+        self.stt_provider_combo.currentIndexChanged.connect(
+            lambda *_: self.stt_api_key_input.setText(
+                self.voice_api_keys.get(self.stt_provider_combo.currentData() or "", "")
+            )
+        )
+        self.stt_api_key_input.textChanged.connect(
+            lambda value: self.voice_api_keys.__setitem__(
+                self.stt_provider_combo.currentData() or "local", value.strip()
+            )
+        )
+        self.stt_api_key_input.setText(
+            self.voice_api_keys.get(self.stt_provider_combo.currentData() or "", "")
+        )
+
         # ----- ИИ-провайдер, API-ключ и модель (подойдёт ключ любого провайдера) -----
         self._keys = {
             str(k): clean_api_key(v)
@@ -2154,7 +2255,11 @@ class SettingsDialog(NexusDialog):
         layout.addWidget(QLabel("API-ключ:"))
         self.api_key_input = QLineEdit()
         self.api_key_input.setEchoMode(QLineEdit.Password)
-        self.api_key_input.setText(self._keys.get(self._shown_provider, ""))
+        initial_provider = self._effective_provider() if self._shown_provider == "auto" else self._shown_provider
+        self.api_key_input.setText(
+            self._keys.get(self._shown_provider, "")
+            or (self._keys.get(initial_provider, "") if self._shown_provider == "auto" and initial_provider else "")
+        )
         layout.addWidget(self.api_key_input)
 
         self.provider_hint = QLabel("")
@@ -2286,11 +2391,37 @@ class SettingsDialog(NexusDialog):
         self._save_shortcut.activated.connect(self.accept)
     # ---------- ИИ-провайдер, ключ и модель ----------
     def _effective_provider(self):
-        """Реальный провайдер: выбранный вручную или определённый по формату ключа."""
-        provider_id = self.provider_combo.currentData() or "auto"
-        if provider_id == "auto":
-            return detect_provider_by_key(self.api_key_input.text())
-        return provider_id
+        """Resolve the active provider from the visible key or one saved provider key."""
+        selected = self.provider_combo.currentData() or "auto"
+        if selected != "auto":
+            return selected
+        visible_key = clean_api_key(self.api_key_input.text())
+        detected = detect_provider_by_key(visible_key)
+        if detected:
+            return detected
+        saved = [
+            (str(provider_id), clean_api_key(value))
+            for provider_id, value in self._keys.items()
+            if provider_id in AI_PROVIDERS and provider_id != "custom" and clean_api_key(value)
+        ]
+        if len(saved) == 1:
+            return saved[0][0]
+        exact = [
+            (provider_id, value) for provider_id, value in saved
+            if detect_provider_by_key(value) == provider_id
+        ]
+        return exact[0][0] if len(exact) == 1 else None
+
+    def _effective_api_key(self):
+        """Return the key belonging to the effective provider."""
+        selected = self.provider_combo.currentData() or "auto"
+        visible_key = clean_api_key(self.api_key_input.text())
+        if selected != "auto":
+            return visible_key or clean_api_key(self._keys.get(selected, ""))
+        if visible_key:
+            return visible_key
+        provider_id = self._effective_provider()
+        return clean_api_key(self._keys.get(provider_id, "")) if provider_id else ""
 
     def _current_model_id(self) -> str:
         """ID модели: из списка (по подписи) либо введённый вручную текст."""
@@ -2315,11 +2446,16 @@ class SettingsDialog(NexusDialog):
         self.model_combo.blockSignals(False)
 
     def _store_provider_fields(self):
-        """Запоминает ключ и модель для провайдера, который сейчас показан в окне."""
-        self._keys[self._shown_provider] = clean_api_key(self.api_key_input.text())
+        """Save the visible key and associate the model with its actual provider."""
+        visible_key = clean_api_key(self.api_key_input.text())
+        if visible_key:
+            self._keys[self._shown_provider] = visible_key
+        elif self._shown_provider != "auto":
+            self._keys[self._shown_provider] = ""
         model_id = self._current_model_id()
-        if model_id:
-            self._models[self._shown_provider] = model_id
+        provider_slot = self._effective_provider() if self._shown_provider == "auto" else self._shown_provider
+        if model_id and provider_slot:
+            self._models[provider_slot] = model_id
 
     def _refresh_provider_ui(self):
         """Подстраивает подсказки, список моделей и поле адреса под провайдера."""
@@ -2333,20 +2469,26 @@ class SettingsDialog(NexusDialog):
         if selected == "auto":
             self.provider_hint.setText(
                 f"Определён провайдер: {provider['label']}" if provider
-                else "Вставьте ключ — провайдер определится сам (или выберите его вручную)."
+                else "Авто распознаёт известные форматы ключей. Для DeepSeek, Mistral, Together AI и старых ключей sk- выберите провайдера вручную."
             )
         else:
             self.provider_hint.setText("")
+        model_slot = effective if selected == "auto" and effective else selected
         self._fill_models(
             provider.get("models", []),
-            self._models.get(selected) or provider.get("default_model", ""),
+            self._models.get(model_slot) or self._models.get(selected)
+            or provider.get("default_model", ""),
         )
 
     def _on_provider_changed(self):
         self._store_provider_fields()  # сохраняем поля прежнего провайдера
         self._shown_provider = self.provider_combo.currentData() or "auto"
         self.api_key_input.blockSignals(True)
-        self.api_key_input.setText(self._keys.get(self._shown_provider, ""))
+        effective = self._effective_provider() if self._shown_provider == "auto" else self._shown_provider
+        self.api_key_input.setText(
+            self._keys.get(self._shown_provider, "")
+            or (self._keys.get(effective, "") if self._shown_provider == "auto" and effective else "")
+        )
         self.api_key_input.blockSignals(False)
         self._auto_detected = detect_provider_by_key(self.api_key_input.text())
         self._refresh_provider_ui()
@@ -2372,7 +2514,7 @@ class SettingsDialog(NexusDialog):
         base_url = self.base_url_input.text().strip() if provider_id == "custom" else ""
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            model_ids, error = fetch_ai_models(provider_id, self.api_key_input.text(), base_url)
+            model_ids, error = fetch_ai_models(provider_id, self._effective_api_key(), base_url)
         finally:
             QApplication.restoreOverrideCursor()
         if error:
@@ -2402,7 +2544,7 @@ class SettingsDialog(NexusDialog):
             return
         provider = AI_PROVIDERS[provider_id]
         label = provider["label"]
-        key = self.api_key_input.text()
+        key = self._effective_api_key()
         model = self._current_model_id() or provider["default_model"]
         base_url = self.base_url_input.text().strip() if provider_id == "custom" else ""
 
@@ -2495,6 +2637,92 @@ class SettingsDialog(NexusDialog):
         self.contrast_secondary = self._color_picker.color()
         self._apply_selected_theme()
 
+    def _current_tts_voice_id(self):
+        combo = self.tts_voice_id_input
+        index = combo.currentIndex()
+        if index >= 0 and combo.currentText() == combo.itemText(index):
+            return str(combo.itemData(index) or combo.currentText()).strip()
+        return combo.currentText().strip()
+
+    def load_tts_voices(self):
+        provider_id = self.tts_provider_combo.currentData() or "local"
+        if provider_id == "local":
+            QMessageBox.information(self, "Голоса", "Список облачных голосов доступен после выбора ElevenLabs или Fish Audio.")
+            return
+        try:
+            from .voice_api import fetch_tts_voices
+            voices = fetch_tts_voices(provider_id, self.tts_api_key_input.text().strip())
+            if not voices:
+                QMessageBox.information(self, "Голоса", "Провайдер не вернул список голосов. Введите ID вручную.")
+                return
+            current_id = self._current_tts_voice_id()
+            self.tts_voice_id_input.clear()
+            for voice in voices:
+                self.tts_voice_id_input.addItem(
+                    f"{voice['name']}  ·  {voice['id']}",
+                    userData=voice["id"],
+                )
+            selected = self.tts_voice_id_input.findData(current_id)
+            if selected >= 0:
+                self.tts_voice_id_input.setCurrentIndex(selected)
+            else:
+                self.tts_voice_id_input.setCurrentIndex(0)
+            QMessageBox.information(self, "Голоса", f"Загружено голосов: {len(voices)}.")
+        except Exception as error:
+            QMessageBox.warning(self, "Голоса", str(error)[:900])
+
+    def test_tts_connection(self):
+        provider_id = self.tts_provider_combo.currentData() or "local"
+        if provider_id == "local":
+            QMessageBox.information(self, "Голос", "Выбран локальный TTS. Облачный API не используется.")
+            return
+        try:
+            from .voice_api import synthesize_audio
+            api_key = self.tts_api_key_input.text().strip()
+            audio_bytes, sample_rate = synthesize_audio(
+                "Проверка голосового API Nexus.",
+                provider_id,
+                api_key,
+                self._current_tts_voice_id(),
+                self.tts_model_input.text().strip(),
+            )
+            samples = np.frombuffer(audio_bytes, dtype="<i2")
+            if samples.size == 0:
+                raise RuntimeError("Провайдер вернул пустой аудиофайл.")
+            sd.play(samples, samplerate=sample_rate, blocking=True)
+            QMessageBox.information(self, "Голосовой API", "Подключение успешно. Тестовая фраза воспроизведена.")
+        except Exception as error:
+            QMessageBox.warning(self, "Ошибка голосового API", str(error)[:900])
+
+    def test_stt_connection(self):
+        provider_id = self.stt_provider_combo.currentData() or "local"
+        if provider_id in ("local", "google"):
+            QMessageBox.information(self, "Распознавание речи", "Для выбранного STT отдельный API-ключ не требуется.")
+            return
+        endpoint = (
+            "https://api.openai.com/v1/models"
+            if provider_id == "openai"
+            else "https://api.groq.com/openai/v1/models"
+        )
+        api_key = self.stt_api_key_input.text().strip()
+        if not api_key:
+            QMessageBox.warning(self, "STT API", "Сначала вставьте API-ключ.")
+            return
+        try:
+            response = httpx.get(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=15.0,
+                follow_redirects=False,
+            )
+            if response.status_code == 200:
+                QMessageBox.information(self, "STT API", "Ключ принят. Список моделей доступен.")
+            else:
+                detail = (response.text or "")[:400].replace(api_key, "***")
+                QMessageBox.warning(self, "STT API", f"HTTP {response.status_code}: {detail}")
+        except Exception as error:
+            QMessageBox.warning(self, "STT API", f"Не удалось проверить подключение: {type(error).__name__}: {error}")
+
     def get_settings(self):
         self._store_provider_fields()
         _provider = self._effective_provider()
@@ -2503,6 +2731,13 @@ class SettingsDialog(NexusDialog):
             "theme": self.theme_combo.currentData() or "Тёмная",
             "contrast_secondary": self.contrast_secondary,
             "voice": self.voice_combo.currentData() or "auto",
+            "tts_provider": self.tts_provider_combo.currentData() or "local",
+            "tts_voice_id": self.tts_voice_id_input.text().strip(),
+            "tts_model": self.tts_model_input.text().strip(),
+            "stt_provider": self.stt_provider_combo.currentData() or "local",
+            "stt_model": self.stt_model_input.text().strip(),
+            "stt_language": "ru",
+            "voice_api_keys": {k: v for k, v in self.voice_api_keys.items() if v},
             "provider": self.provider_combo.currentData() or "auto",
             "api_keys": {k: v for k, v in self._keys.items() if v},
             "custom_base_url": self.base_url_input.text().strip(),
@@ -4178,7 +4413,7 @@ class NexusWindow(QMainWindow, QObject):
         # Инициализация ИИ-клиента
         self._init_ai_client()
 
-        self.tts_worker = TTSWorker(self.settings.get("voice", "auto"))
+        self.tts_worker = TTSWorker(self.settings.get("voice", "auto"), self.settings)
         self.tts_worker.speaking_started.connect(self._on_tts_started)
         self.tts_worker.speaking_finished.connect(self._on_tts_finished)
         self.tts_worker.queue_idle.connect(self._on_tts_queue_idle)
@@ -4359,12 +4594,31 @@ class NexusWindow(QMainWindow, QObject):
         config = resolve_ai_config(self.settings)
         provider = AI_PROVIDERS.get(config["provider"] or "")
         if not provider:
+            message = config.get("error") or "Провайдер не определён. Проверьте настройки API."
             if DEBUG:
-                print("[AI] Провайдер не определён: вставьте API-ключ в настройках")
+                print(f"[AI] {message}")
+            try:
+                self.statusBar().showMessage(message, 15000)
+            except Exception:
+                pass
+            return
+        if config.get("error"):
+            message = str(config["error"])
+            if DEBUG:
+                print(f"[AI] {message}")
+            try:
+                self.statusBar().showMessage(message, 15000)
+            except Exception:
+                pass
             return
         if not config["api_key"] and not provider.get("key_optional"):
+            message = config.get("error") or f"API-ключ для {provider['label']} не задан."
             if DEBUG:
-                print(f"[AI] API-ключ для {provider['label']} не задан")
+                print(f"[AI] {message}")
+            try:
+                self.statusBar().showMessage(message, 15000)
+            except Exception:
+                pass
             return
         if not config["base_url"]:
             if DEBUG:
@@ -4907,8 +5161,9 @@ class NexusWindow(QMainWindow, QObject):
             return
         self._stop_wake_word()
         self._ptt_active = True
-        self._ptt_worker = SpeechWorker(silence_timeout=25.0, max_duration=90.0)
+        self._ptt_worker = SpeechWorker(silence_timeout=25.0, max_duration=90.0, voice_settings=self.settings)
         self._ptt_worker.text_recognized.connect(self.on_voice_recognized)
+        self._ptt_worker.voice_error.connect(self._on_tts_error)
         self._ptt_worker.volume_level.connect(self.voice_btn.update_waves)
         self.speech_worker = self._ptt_worker
         self.voice_btn.set_recording_state(True)
@@ -6263,7 +6518,10 @@ class NexusWindow(QMainWindow, QObject):
             self.hud_model_label.setText(str(self.settings.get("model", "")))
             self.hud_panel.setToolTip(f"Модель: {self.hud_model_label.text()}")
             if hasattr(self, "tts_worker"):
-                self.tts_worker.set_voice(self.settings.get("voice", "auto"))
+                self.tts_worker.set_voice(self.settings.get("voice", "auto"), self.settings)
+            _continuous_worker = getattr(self, "continuous_voice_worker", None)
+            if _continuous_worker is not None and _continuous_worker.isRunning():
+                _continuous_worker.set_voice_settings(self.settings)
             # Сохраняем ключ сразу после нажатия «Сохранить», а не только при закрытии Nexus.
             # Поэтому перезапуск/сбой приложения больше не сбрасывает API-ключи.
             save_app_data({
@@ -6606,8 +6864,9 @@ class NexusWindow(QMainWindow, QObject):
             self.continuous_voice_worker.stop()
             self.continuous_voice_worker.wait(1000)
 
-        self.continuous_voice_worker = ContinuousVoiceWorker()
+        self.continuous_voice_worker = ContinuousVoiceWorker(self.settings)
         self.continuous_voice_worker.text_recognized.connect(self._on_continuous_voice_text)
+        self.continuous_voice_worker.voice_error.connect(self._on_tts_error)
         self.continuous_voice_worker.volume_level.connect(self.voice_btn.update_waves)
         self.continuous_voice_worker.listening_state.connect(self._on_continuous_listening_state)
         self.continuous_voice_worker.finished.connect(self._on_continuous_worker_finished)
@@ -6726,7 +6985,7 @@ class NexusWindow(QMainWindow, QObject):
 
     @Slot(str)
     def _on_tts_error(self, message: str):
-        self.statusBar().showMessage(f"Silero TTS: {message}", 12000)
+        self.statusBar().showMessage(f"Голосовой модуль: {message}", 12000)
 
     @Slot()
     def _on_tts_queue_idle(self):
@@ -7802,8 +8061,9 @@ class NexusWindow(QMainWindow, QObject):
         self.voice_btn.set_recording_state(True)
         self.set_status("LISTENING")
         play_sound("ready")
-        self.speech_worker = SpeechWorker()
+        self.speech_worker = SpeechWorker(voice_settings=self.settings)
         self.speech_worker.text_recognized.connect(self.on_voice_recognized)
+        self.speech_worker.voice_error.connect(self._on_tts_error)
         self.speech_worker.volume_level.connect(self.voice_btn.update_waves)
         self.speech_worker.start()
 

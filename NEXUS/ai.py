@@ -19,12 +19,11 @@ def _create_secure_http_client() -> httpx.Client:
 
 
 # ====================== ИИ-ПРОВАЙДЕРЫ (ЛЮБЫЕ API-КЛЮЧИ) ======================
-# Nexus работает с любым провайдером, у которого есть OpenAI-совместимый
-# Chat Completions API (POST {base_url}/chat/completions): Groq, OpenAI, Anthropic,
-# Google Gemini, OpenRouter, DeepSeek, Mistral, xAI, Together AI, а также с
-# локальными серверами (Ollama, LM Studio, vLLM) и любым другим адресом через
-# пункт «Свой сервер». Запрос уходит напрямую на выбранный адрес, ключ нигде
-# не логируется (см. mask_secrets).
+# Большинство провайдеров используют OpenAI-совместимый Chat Completions API:
+# Groq, OpenAI, Google Gemini, OpenRouter, DeepSeek, Mistral, xAI, Together AI,
+# Ollama, LM Studio, vLLM и другие серверы через «Свой сервер».
+# Anthropic использует отдельный нативный Messages API-адаптер ниже.
+# Запрос уходит напрямую на выбранный адрес, ключи маскируются в сообщениях об ошибках.
 #
 # Списки моделей ниже — лишь подсказки. В настройках можно ввести ЛЮБОЙ ID модели
 # вручную или нажать «Загрузить список моделей» — Nexus спросит у провайдера,
@@ -55,8 +54,8 @@ AI_PROVIDERS = {
         "label": "Anthropic (Claude)",
         "base_url": "https://api.anthropic.com/v1",
         "key_hint": "sk-ant-...",
-        "default_model": "claude-sonnet-5-5",
-        "models": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+        "default_model": "",
+        "models": [],
         "token_param": "max_tokens",
         "max_temperature": 1.0,
     },
@@ -130,7 +129,7 @@ AI_KEY_PREFIXES = [
     ("gsk_", "groq"),
     ("AIza", "gemini"),
     ("xai-", "xai"),
-    ("sk-", "openai"),
+    ("sk-proj-", "openai"),
 ]
 
 _SECRET_PATTERN = re.compile(r"(gsk_|sk-ant-|sk-or-|sk-proj-|sk-|AIza|xai-)[A-Za-z0-9_\-]{6,}")
@@ -163,19 +162,87 @@ def mask_secrets(text, api_key="") -> str:
 
 
 def resolve_ai_config(settings: dict) -> dict:
-    """Из настроек Nexus собирает рабочую конфигурацию: провайдер, ключ, адрес API, модель."""
-    selected = (settings.get("provider") or "auto")
+    """Resolve provider/key/model without assuming that every key is stored under 'auto'."""
+    settings = settings if isinstance(settings, dict) else {}
+    selected = str(settings.get("provider") or "auto").strip().lower()
     keys = settings.get("api_keys") or {}
-    api_key = clean_api_key(keys.get(selected, ""))
-    provider_id = detect_provider_by_key(api_key) if selected == "auto" else selected
+    if not isinstance(keys, dict):
+        keys = {}
+
+    provider_id = None
+    api_key = ""
+
+    if selected != "auto":
+        provider_id = selected if selected in AI_PROVIDERS else None
+        api_key = clean_api_key(keys.get(selected, ""))
+        # A key saved in the old Auto field can still be used after choosing its matching provider.
+        if not api_key:
+            auto_key = clean_api_key(keys.get("auto", ""))
+            detected = detect_provider_by_key(auto_key)
+            if detected == selected:
+                api_key = auto_key
+    else:
+        auto_key = clean_api_key(keys.get("auto", ""))
+        detected = detect_provider_by_key(auto_key)
+        if detected:
+            provider_id, api_key = detected, auto_key
+        else:
+            candidates = []
+            for key_name, raw_value in keys.items():
+                value = clean_api_key(raw_value)
+                if not value:
+                    continue
+                name = str(key_name).strip().lower()
+                detected_name = detect_provider_by_key(value)
+                candidate = detected_name or (name if name in AI_PROVIDERS else None)
+                if candidate and candidate != "custom":
+                    candidates.append((candidate, value))
+            # If multiple keys exist, prefer an unambiguous prefix match. Never guess
+            # between several opaque provider keys.
+            exact = [(pid, value) for pid, value in candidates
+                     if detect_provider_by_key(value) == pid]
+            unique = exact if exact else candidates
+            unique = list(dict.fromkeys(unique))
+            if len(unique) == 1:
+                provider_id, api_key = unique[0]
+            elif len(unique) > 1:
+                return {
+                    "provider": None, "api_key": "", "base_url": "", "model": "",
+                    "error": "В режиме «Авто» найдено несколько API-ключей. Выберите провайдера вручную.",
+                }
+
     provider = AI_PROVIDERS.get(provider_id or "")
     if not provider:
-        return {"provider": None, "api_key": api_key, "base_url": "", "model": ""}
+        return {
+            "provider": None, "api_key": api_key, "base_url": "", "model": "",
+            "error": "Провайдер не определён. Выберите его вручную и проверьте API-ключ.",
+        }
+    if not api_key and not provider.get("key_optional"):
+        return {
+            "provider": provider_id, "api_key": "", "base_url": provider["base_url"],
+            "model": provider["default_model"], "error": "Для выбранного провайдера не задан API-ключ.",
+        }
+
     if provider_id == "custom":
         base_url = str(settings.get("custom_base_url") or "").strip().rstrip("/")
     else:
         base_url = provider["base_url"]
-    model = str(settings.get("model") or "").strip() or provider["default_model"]
+
+    provider_models = settings.get("provider_models") or {}
+    saved_model = provider_models.get(provider_id, "") if isinstance(provider_models, dict) else ""
+    if not saved_model and selected in (provider_id, "auto"):
+        saved_model = settings.get("model", "")
+    model = str(saved_model or provider["default_model"] or "").strip()
+    if not base_url:
+        return {
+            "provider": provider_id, "api_key": api_key, "base_url": "", "model": model,
+            "error": "Не указан Base URL для выбранного API-провайдера.",
+        }
+    if not model:
+        return {
+            "provider": provider_id, "api_key": api_key, "base_url": base_url, "model": "",
+            "error": "Не указана модель. Введите ID модели или загрузите список моделей из API.",
+        }
     return {"provider": provider_id, "api_key": api_key, "base_url": base_url, "model": model}
 
 
@@ -234,10 +301,11 @@ class OpenAICompatClient:
     def _headers(self):
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
             if self.provider_id == "anthropic":
                 headers["x-api-key"] = self.api_key
                 headers["anthropic-version"] = "2023-06-01"
+            else:
+                headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
     @staticmethod
@@ -271,8 +339,9 @@ class OpenAICompatClient:
             ) from None
         if response.status_code >= 400:
             error_class = RateLimitError if response.status_code == 429 else AIAPIError
+            detail = mask_secrets(self._error_detail(response), self.api_key)
             raise error_class(
-                f"HTTP {response.status_code}: {self._error_detail(response)}",
+                f"HTTP {response.status_code}: {detail}",
                 status_code=response.status_code,
             )
         try:
@@ -285,13 +354,52 @@ class OpenAICompatClient:
 
     def _chat_create(self, model, messages, temperature=None,
                      max_completion_tokens=None, max_tokens=None, **extra):
+        tokens = max_completion_tokens or max_tokens
+        if self.provider_id == "anthropic":
+            # Anthropic uses its native Messages API, not /chat/completions.
+            system_parts = []
+            anthropic_messages = []
+            for message in messages or []:
+                role = str(message.get("role", "user"))
+                content = message.get("content", "")
+                if role == "system":
+                    if isinstance(content, str) and content:
+                        system_parts.append(content)
+                    continue
+                if role not in ("user", "assistant"):
+                    role = "user"
+                anthropic_messages.append({"role": role, "content": content})
+            payload = {
+                "model": model,
+                "max_tokens": int(tokens or 1024),
+                "messages": anthropic_messages or [{"role": "user", "content": "ping"}],
+            }
+            if system_parts:
+                payload["system"] = "\n\n".join(system_parts)
+            if temperature is not None:
+                payload["temperature"] = max(0.0, min(float(temperature), 1.0))
+            payload.update(extra)
+            data = self._request("POST", "/messages", payload)
+            text_content = "".join(
+                block.get("text", "") for block in (data.get("content") or [])
+                if isinstance(block, dict) and block.get("type") == "text"
+            )
+            normalized = {
+                "choices": [{
+                    "message": {"role": "assistant", "content": text_content},
+                    "finish_reason": data.get("stop_reason"),
+                }],
+                "usage": data.get("usage") or {},
+                "id": data.get("id"),
+                "model": data.get("model", model),
+            }
+            return _to_namespace(normalized)
+
         payload = {"model": model, "messages": messages}
         if temperature is not None:
             payload["temperature"] = max(0.0, min(float(temperature), self._max_temperature))
-        tokens = max_completion_tokens or max_tokens
-        token_param = self._token_param
         if tokens:
-            payload[token_param] = tokens
+            payload[self._token_param] = tokens
         payload.update(extra)
 
         data = None
@@ -303,11 +411,9 @@ class OpenAICompatClient:
                 message = str(error).lower()
                 if error.status_code != 400:
                     raise
-                # Часть моделей (напр. «рассуждающие» у OpenAI) не принимает temperature.
                 if "temperature" in message and "temperature" in payload:
                     payload.pop("temperature")
                     continue
-                # Провайдеры расходятся в имени параметра лимита токенов — меняем на другое.
                 if tokens and ("max_tokens" in message or "max_completion_tokens" in message):
                     current = "max_completion_tokens" if "max_completion_tokens" in payload else "max_tokens"
                     other = "max_tokens" if current == "max_completion_tokens" else "max_completion_tokens"
@@ -317,7 +423,6 @@ class OpenAICompatClient:
         if data is None:
             raise AIAPIError("Провайдер не вернул ответ.")
 
-        # Некоторые провайдеры отдают content списком блоков — приводим к строке.
         for choice in data.get("choices") or []:
             message_obj = choice.get("message") if isinstance(choice, dict) else None
             if isinstance(message_obj, dict) and isinstance(message_obj.get("content"), list):
