@@ -7,3 +7,5 @@ requests
 httpx
 SpeechRecognition
 selenium
+cryptography
+keyring
