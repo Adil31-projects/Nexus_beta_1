@@ -2127,6 +2127,95 @@ class SettingsDialog(NexusDialog):
         self.voice_combo.setCurrentIndex(_voice_idx)
         layout.addWidget(self.voice_combo)
 
+        # Облачные STT/TTS провайдеры используют отдельные ключи,
+        # которые шифруются тем же AES-GCM хранилищем, что и ключи ИИ.
+        self.voice_api_keys = {
+            str(k): str(v or "")
+            for k, v in (current_settings.get("voice_api_keys") or {}).items()
+        }
+
+        layout.addWidget(QLabel("Облачная озвучка (TTS)", objectName="sectionTitle"))
+        self.tts_provider_combo = QComboBox()
+        for _label, _value in (
+            ("Локальный голос (Silero / Piper / система)", "local"),
+            ("ElevenLabs", "elevenlabs"),
+            ("Fish Audio", "fish_audio"),
+        ):
+            self.tts_provider_combo.addItem(_label, userData=_value)
+        _tts_idx = self.tts_provider_combo.findData(current_settings.get("tts_provider", "local"))
+        self.tts_provider_combo.setCurrentIndex(max(0, _tts_idx))
+        layout.addWidget(QLabel("Провайдер озвучки:"))
+        layout.addWidget(self.tts_provider_combo)
+
+        layout.addWidget(QLabel("API-ключ TTS:"))
+        self.tts_api_key_input = QLineEdit()
+        self.tts_api_key_input.setEchoMode(QLineEdit.Password)
+        self.tts_api_key_input.setPlaceholderText("Ключ ElevenLabs или Fish Audio")
+        layout.addWidget(self.tts_api_key_input)
+
+        layout.addWidget(QLabel("Voice ID / Reference ID:"))
+        self.tts_voice_id_input = QLineEdit(str(current_settings.get("tts_voice_id") or ""))
+        self.tts_voice_id_input.setPlaceholderText("ID голоса из библиотеки провайдера")
+        layout.addWidget(self.tts_voice_id_input)
+
+        layout.addWidget(QLabel("TTS model (необязательно):"))
+        self.tts_model_input = QLineEdit(str(current_settings.get("tts_model") or ""))
+        self.tts_model_input.setPlaceholderText("По умолчанию: eleven_multilingual_v2 / s3-pro")
+        layout.addWidget(self.tts_model_input)
+
+        self.tts_provider_combo.currentIndexChanged.connect(
+            lambda *_: self.tts_api_key_input.setText(
+                self.voice_api_keys.get(self.tts_provider_combo.currentData() or "", "")
+            )
+        )
+        self.tts_api_key_input.textChanged.connect(
+            lambda value: self.voice_api_keys.__setitem__(
+                self.tts_provider_combo.currentData() or "local", value.strip()
+            )
+        )
+        self.tts_api_key_input.setText(
+            self.voice_api_keys.get(self.tts_provider_combo.currentData() or "", "")
+        )
+
+        layout.addWidget(QLabel("Распознавание речи (STT)", objectName="sectionTitle"))
+        self.stt_provider_combo = QComboBox()
+        for _label, _value in (
+            ("Локально · Vosk (без API)", "local"),
+            ("Google Speech (без отдельного ключа)", "google"),
+            ("OpenAI Whisper API", "openai"),
+            ("Groq Whisper API", "groq"),
+        ):
+            self.stt_provider_combo.addItem(_label, userData=_value)
+        _stt_idx = self.stt_provider_combo.findData(current_settings.get("stt_provider", "local"))
+        self.stt_provider_combo.setCurrentIndex(max(0, _stt_idx))
+        layout.addWidget(QLabel("Провайдер распознавания:"))
+        layout.addWidget(self.stt_provider_combo)
+
+        layout.addWidget(QLabel("API-ключ STT (OpenAI или Groq):"))
+        self.stt_api_key_input = QLineEdit()
+        self.stt_api_key_input.setEchoMode(QLineEdit.Password)
+        self.stt_api_key_input.setPlaceholderText("Используется отдельный ключ voice_api_keys")
+        layout.addWidget(self.stt_api_key_input)
+
+        layout.addWidget(QLabel("STT model (необязательно):"))
+        self.stt_model_input = QLineEdit(str(current_settings.get("stt_model") or ""))
+        self.stt_model_input.setPlaceholderText("По умолчанию: whisper-1 / whisper-large-v3-turbo")
+        layout.addWidget(self.stt_model_input)
+
+        self.stt_provider_combo.currentIndexChanged.connect(
+            lambda *_: self.stt_api_key_input.setText(
+                self.voice_api_keys.get(self.stt_provider_combo.currentData() or "", "")
+            )
+        )
+        self.stt_api_key_input.textChanged.connect(
+            lambda value: self.voice_api_keys.__setitem__(
+                self.stt_provider_combo.currentData() or "local", value.strip()
+            )
+        )
+        self.stt_api_key_input.setText(
+            self.voice_api_keys.get(self.stt_provider_combo.currentData() or "", "")
+        )
+
         # ----- ИИ-провайдер, API-ключ и модель (подойдёт ключ любого провайдера) -----
         self._keys = {
             str(k): clean_api_key(v)
@@ -2544,6 +2633,13 @@ class SettingsDialog(NexusDialog):
             "theme": self.theme_combo.currentData() or "Тёмная",
             "contrast_secondary": self.contrast_secondary,
             "voice": self.voice_combo.currentData() or "auto",
+            "tts_provider": self.tts_provider_combo.currentData() or "local",
+            "tts_voice_id": self.tts_voice_id_input.text().strip(),
+            "tts_model": self.tts_model_input.text().strip(),
+            "stt_provider": self.stt_provider_combo.currentData() or "local",
+            "stt_model": self.stt_model_input.text().strip(),
+            "stt_language": "ru",
+            "voice_api_keys": {k: v for k, v in self.voice_api_keys.items() if v},
             "provider": self.provider_combo.currentData() or "auto",
             "api_keys": {k: v for k, v in self._keys.items() if v},
             "custom_base_url": self.base_url_input.text().strip(),
@@ -4219,7 +4315,7 @@ class NexusWindow(QMainWindow, QObject):
         # Инициализация ИИ-клиента
         self._init_ai_client()
 
-        self.tts_worker = TTSWorker(self.settings.get("voice", "auto"))
+        self.tts_worker = TTSWorker(self.settings.get("voice", "auto"), self.settings)
         self.tts_worker.speaking_started.connect(self._on_tts_started)
         self.tts_worker.speaking_finished.connect(self._on_tts_finished)
         self.tts_worker.queue_idle.connect(self._on_tts_queue_idle)
@@ -4967,7 +5063,7 @@ class NexusWindow(QMainWindow, QObject):
             return
         self._stop_wake_word()
         self._ptt_active = True
-        self._ptt_worker = SpeechWorker(silence_timeout=25.0, max_duration=90.0)
+        self._ptt_worker = SpeechWorker(silence_timeout=25.0, max_duration=90.0, voice_settings=self.settings)
         self._ptt_worker.text_recognized.connect(self.on_voice_recognized)
         self._ptt_worker.volume_level.connect(self.voice_btn.update_waves)
         self.speech_worker = self._ptt_worker
@@ -6323,7 +6419,7 @@ class NexusWindow(QMainWindow, QObject):
             self.hud_model_label.setText(str(self.settings.get("model", "")))
             self.hud_panel.setToolTip(f"Модель: {self.hud_model_label.text()}")
             if hasattr(self, "tts_worker"):
-                self.tts_worker.set_voice(self.settings.get("voice", "auto"))
+                self.tts_worker.set_voice(self.settings.get("voice", "auto"), self.settings)
             # Сохраняем ключ сразу после нажатия «Сохранить», а не только при закрытии Nexus.
             # Поэтому перезапуск/сбой приложения больше не сбрасывает API-ключи.
             save_app_data({
@@ -6666,7 +6762,7 @@ class NexusWindow(QMainWindow, QObject):
             self.continuous_voice_worker.stop()
             self.continuous_voice_worker.wait(1000)
 
-        self.continuous_voice_worker = ContinuousVoiceWorker()
+        self.continuous_voice_worker = ContinuousVoiceWorker(self.settings)
         self.continuous_voice_worker.text_recognized.connect(self._on_continuous_voice_text)
         self.continuous_voice_worker.volume_level.connect(self.voice_btn.update_waves)
         self.continuous_voice_worker.listening_state.connect(self._on_continuous_listening_state)
@@ -7862,7 +7958,7 @@ class NexusWindow(QMainWindow, QObject):
         self.voice_btn.set_recording_state(True)
         self.set_status("LISTENING")
         play_sound("ready")
-        self.speech_worker = SpeechWorker()
+        self.speech_worker = SpeechWorker(voice_settings=self.settings)
         self.speech_worker.text_recognized.connect(self.on_voice_recognized)
         self.speech_worker.volume_level.connect(self.voice_btn.update_waves)
         self.speech_worker.start()
