@@ -767,6 +767,7 @@ def _recognize_speech(audio_bytes: bytes, sample_rate: int, recognizer, voice_se
 class SpeechWorker(QThread):
     text_recognized = Signal(str)
     volume_level = Signal(list)
+    voice_error = Signal(str)
 
     def __init__(self, silence_timeout: float = 1.2, max_duration: float = 25.0, voice_settings=None):
         super().__init__()
@@ -842,12 +843,14 @@ class SpeechWorker(QThread):
                 except Exception as exc:
                     if DEBUG:
                         print(f"[Speech] Ошибка распознавания: {exc}")
+                    self.voice_error.emit(str(exc))
                     self.text_recognized.emit("")
             else:
                 self.text_recognized.emit("")
         except Exception as exc:
             if DEBUG:
                 print(f"[Speech] Ошибка записи с микрофона: {exc}")
+            self.voice_error.emit(str(exc))
             self.text_recognized.emit("")
 
 
@@ -857,6 +860,7 @@ class ContinuousVoiceWorker(QThread):
     text_recognized = Signal(str)
     volume_level = Signal(list)
     listening_state = Signal(bool)
+    voice_error = Signal(str)
 
     SILENCE_TIMEOUT = 0.65  # Очень короткая пауза — ответ почти мгновенный
     ENERGY_THRESHOLD = 400
@@ -963,11 +967,13 @@ class ContinuousVoiceWorker(QThread):
                         except Exception as e:
                             if DEBUG:
                                 print(f"[ContinuousVoice] STT error: {e}")
+                            self.voice_error.emit(str(e))
                     time.sleep(0.08)  # Минимальная пауза перед следующим прослушиванием
 
         except Exception as e:
             if DEBUG:
                 print(f"[ContinuousVoice] Mic error: {e}")
+            self.voice_error.emit(str(e))
 
 
 
