@@ -870,6 +870,10 @@ class ContinuousVoiceWorker(QThread):
         self._paused = False
         self._pause_lock = threading.Lock()
 
+    def set_voice_settings(self, voice_settings):
+        """Update cloud STT credentials/settings while continuous mode is active."""
+        self.voice_settings = dict(voice_settings or {})
+
     def pause(self):
         with self._pause_lock:
             self._paused = True
