@@ -5163,6 +5163,7 @@ class NexusWindow(QMainWindow, QObject):
         self._ptt_active = True
         self._ptt_worker = SpeechWorker(silence_timeout=25.0, max_duration=90.0, voice_settings=self.settings)
         self._ptt_worker.text_recognized.connect(self.on_voice_recognized)
+        self._ptt_worker.voice_error.connect(self._on_tts_error)
         self._ptt_worker.volume_level.connect(self.voice_btn.update_waves)
         self.speech_worker = self._ptt_worker
         self.voice_btn.set_recording_state(True)
@@ -6865,6 +6866,7 @@ class NexusWindow(QMainWindow, QObject):
 
         self.continuous_voice_worker = ContinuousVoiceWorker(self.settings)
         self.continuous_voice_worker.text_recognized.connect(self._on_continuous_voice_text)
+        self.continuous_voice_worker.voice_error.connect(self._on_tts_error)
         self.continuous_voice_worker.volume_level.connect(self.voice_btn.update_waves)
         self.continuous_voice_worker.listening_state.connect(self._on_continuous_listening_state)
         self.continuous_voice_worker.finished.connect(self._on_continuous_worker_finished)
@@ -6983,7 +6985,7 @@ class NexusWindow(QMainWindow, QObject):
 
     @Slot(str)
     def _on_tts_error(self, message: str):
-        self.statusBar().showMessage(f"Silero TTS: {message}", 12000)
+        self.statusBar().showMessage(f"Голосовой модуль: {message}", 12000)
 
     @Slot()
     def _on_tts_queue_idle(self):
@@ -8061,6 +8063,7 @@ class NexusWindow(QMainWindow, QObject):
         play_sound("ready")
         self.speech_worker = SpeechWorker(voice_settings=self.settings)
         self.speech_worker.text_recognized.connect(self.on_voice_recognized)
+        self.speech_worker.voice_error.connect(self._on_tts_error)
         self.speech_worker.volume_level.connect(self.voice_btn.update_waves)
         self.speech_worker.start()
 
