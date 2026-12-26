@@ -4400,12 +4400,22 @@ class NexusWindow(QMainWindow, QObject):
         config = resolve_ai_config(self.settings)
         provider = AI_PROVIDERS.get(config["provider"] or "")
         if not provider:
+            message = config.get("error") or "Провайдер не определён. Проверьте настройки API."
             if DEBUG:
-                print("[AI] Провайдер не определён: вставьте API-ключ в настройках")
+                print(f"[AI] {message}")
+            try:
+                self.statusBar().showMessage(message, 15000)
+            except Exception:
+                pass
             return
         if not config["api_key"] and not provider.get("key_optional"):
+            message = config.get("error") or f"API-ключ для {provider['label']} не задан."
             if DEBUG:
-                print(f"[AI] API-ключ для {provider['label']} не задан")
+                print(f"[AI] {message}")
+            try:
+                self.statusBar().showMessage(message, 15000)
+            except Exception:
+                pass
             return
         if not config["base_url"]:
             if DEBUG:
