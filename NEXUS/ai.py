@@ -129,7 +129,7 @@ AI_KEY_PREFIXES = [
     ("gsk_", "groq"),
     ("AIza", "gemini"),
     ("xai-", "xai"),
-    ("sk-", "openai"),
+    ("sk-proj-", "openai"),
 ]
 
 _SECRET_PATTERN = re.compile(r"(gsk_|sk-ant-|sk-or-|sk-proj-|sk-|AIza|xai-)[A-Za-z0-9_\-]{6,}")
