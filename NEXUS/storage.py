@@ -2,7 +2,7 @@
 from __future__ import annotations
 from .config import *
 
-_SENSITIVE_SETTING_KEYS = ("api_keys",)
+_SENSITIVE_SETTING_KEYS = ("api_keys", "groq_api_key")
 _SENSITIVE_PLUGIN_FIELDS = {
     "github": ("token",),
     "telegram": ("bot_token",),
@@ -133,43 +133,36 @@ def _xor_cipher(data: bytes, key: bytes) -> bytes:
 
 
 def encrypt_secret(plain: str) -> str:
-    """Шифрует строку для хранения. Формат: enc:v1:<base64>."""
-    if plain is None:
+    """Шифрует секрет через AES-256-GCM; ключ хранится в DPAPI или системном keyring."""
+    if plain is None or str(plain) == "":
         return ""
-    raw = str(plain).encode("utf-8")
-    if not raw:
-        return ""
-    protected = _dpapi_protect(raw)
-    if protected is not None:
-        import base64
-        return "enc:dpapi:" + base64.b64encode(protected).decode("ascii")
-    try:
-        import keyring  # type: ignore
-        # keyring хранит по service/username — используем для токенов отдельно при возможности
-    except Exception:
-        pass
-    import base64
-    token = _xor_cipher(raw, _machine_secret_seed())
-    return "enc:v1:" + base64.b64encode(token).decode("ascii")
+    from .crypto import encrypt_text
+    return encrypt_text(str(plain))
 
 
 def decrypt_secret(value: str) -> str:
+    """Читает новый AES-GCM формат и мигрирует старые форматы при следующем сохранении."""
     if not value or not isinstance(value, str):
         return value or ""
+    if value.startswith("enc:aesgcm:v2:"):
+        from .crypto import decrypt_text
+        return decrypt_text(value)
     if not value.startswith("enc:"):
-        return value  # legacy plaintext
+        return value  # legacy plaintext; save_app_data зашифрует его при записи.
     try:
-        import base64
         kind, _, payload = value.partition(":")[2].partition(":")
-        raw = base64.b64decode(payload.encode("ascii"))
+        raw = base64.b64decode(payload.encode("ascii"), validate=True)
         if kind == "dpapi":
             plain = _dpapi_unprotect(raw)
-            return plain.decode("utf-8") if plain else ""
+            if plain is None:
+                raise ChatDataEncryptionError("Не удалось расшифровать старый секрет через Windows DPAPI.")
+            return plain.decode("utf-8")
         if kind == "v1":
+            # Совместимость со старой версией Nexus. Новый код больше не использует XOR.
             return _xor_cipher(raw, _machine_secret_seed()).decode("utf-8")
-    except Exception:
-        return ""
-    return ""
+    except Exception as error:
+        raise ChatDataEncryptionError("Старый API-ключ повреждён или недоступен.") from error
+    raise ChatDataEncryptionError("Неизвестный формат API-ключа; исходные данные не перезаписаны.")
 
 
 def _encrypt_settings_inplace(settings: dict) -> dict:
@@ -178,9 +171,12 @@ def _encrypt_settings_inplace(settings: dict) -> dict:
     api_keys = settings.get("api_keys")
     if isinstance(api_keys, dict):
         settings["api_keys"] = {
-            k: (encrypt_secret(v) if isinstance(v, str) and v and not str(v).startswith("enc:") else v)
+            k: (encrypt_secret(v) if isinstance(v, str) and v and not str(v).startswith("enc:aesgcm:v2:") else v)
             for k, v in api_keys.items()
         }
+    legacy_key = settings.get("groq_api_key")
+    if isinstance(legacy_key, str) and legacy_key and not legacy_key.startswith("enc:aesgcm:v2:"):
+        settings["groq_api_key"] = encrypt_secret(legacy_key)
     plugins = settings.get("plugins")
     if isinstance(plugins, dict):
         for plug, fields in _SENSITIVE_PLUGIN_FIELDS.items():
@@ -203,6 +199,9 @@ def _decrypt_settings_inplace(settings: dict) -> dict:
             k: (decrypt_secret(v) if isinstance(v, str) and str(v).startswith("enc:") else v)
             for k, v in api_keys.items()
         }
+    legacy_key = settings.get("groq_api_key")
+    if isinstance(legacy_key, str) and legacy_key.startswith("enc:"):
+        settings["groq_api_key"] = decrypt_secret(legacy_key)
     plugins = settings.get("plugins")
     if isinstance(plugins, dict):
         for plug, fields in _SENSITIVE_PLUGIN_FIELDS.items():
