@@ -212,11 +212,6 @@ def decrypt_secret(value: str) -> str:
     if not value.startswith("enc:"):
         return value
     try:
-        kind, _, payload = value.partition(":")[2].partition(":")
-        raw = base64.b64decode(payload.encode("ascii"), validate=True)
-        if kind == "aesgcm" and payload.startswith("v2:"):
-            # The full prefix is enc:aesgcm:v2:, so parse the versioned payload below.
-            raise ChatDataEncryptionError("Внутренняя ошибка формата AES-GCM.")
         if value.startswith(_SECRET_PREFIX):
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
             encrypted = base64.b64decode(value[len(_SECRET_PREFIX):].encode("ascii"), validate=True)
@@ -224,12 +219,15 @@ def decrypt_secret(value: str) -> str:
                 raise ChatDataEncryptionError("Зашифрованный API-ключ повреждён.")
             key = _get_secret_master_key()
             return AESGCM(key).decrypt(encrypted[:12], encrypted[12:], _SECRET_AAD).decode("utf-8")
-        if kind == "dpapi":
+
+        legacy_kind, _, payload = value[len("enc:"):].partition(":")
+        raw = base64.b64decode(payload.encode("ascii"), validate=True)
+        if legacy_kind == "dpapi":
             plain = _dpapi_unprotect(raw)
             if plain is None:
                 raise ChatDataEncryptionError("Windows DPAPI не смог расшифровать старый API-ключ.")
             return plain.decode("utf-8")
-        if kind == "v1":
+        if legacy_kind == "v1":
             return _xor_cipher(raw, _machine_secret_seed()).decode("utf-8")
         raise ChatDataEncryptionError("Формат сохранённого API-ключа не поддерживается.")
     except ChatDataEncryptionError:
