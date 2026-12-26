@@ -6518,6 +6518,9 @@ class NexusWindow(QMainWindow, QObject):
             self.hud_panel.setToolTip(f"Модель: {self.hud_model_label.text()}")
             if hasattr(self, "tts_worker"):
                 self.tts_worker.set_voice(self.settings.get("voice", "auto"), self.settings)
+            _continuous_worker = getattr(self, "continuous_voice_worker", None)
+            if _continuous_worker is not None and _continuous_worker.isRunning():
+                _continuous_worker.set_voice_settings(self.settings)
             # Сохраняем ключ сразу после нажатия «Сохранить», а не только при закрытии Nexus.
             # Поэтому перезапуск/сбой приложения больше не сбрасывает API-ключи.
             save_app_data({
