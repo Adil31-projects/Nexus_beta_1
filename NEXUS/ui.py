@@ -2807,87 +2807,54 @@ class FaceAvatarWidget(QWidget):
 
 
 class MicButton(QPushButton):
-    """Минималистичная кнопка микрофона с пульсирующим кольцом во время Ctrl-to-talk."""
-
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(38, 38)
+        self.setFixedSize(36, 36)
         self.is_recording_ui = False
         self.wave_levels = [5, 10, 15, 10, 5]
-        self._pulse_phase = 0.0
-        self._pulse_timer = QTimer(self)
-        self._pulse_timer.setInterval(30)
-        self._pulse_timer.timeout.connect(self._advance_pulse)
-
-    def _advance_pulse(self):
-        self._pulse_phase = (self._pulse_phase + 0.035) % 1.0
-        self.update()
 
     def set_recording_state(self, recording: bool):
-        self.is_recording_ui = bool(recording)
-        if self.is_recording_ui:
-            self._pulse_phase = 0.0
-            if not self._pulse_timer.isActive():
-                self._pulse_timer.start()
-        else:
-            self._pulse_timer.stop()
+        self.is_recording_ui = recording
         self.update()
 
     def update_waves(self, levels: list):
-        if levels:
-            self.wave_levels = list(levels)
+        self.wave_levels = levels
         self.update()
 
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        painter.translate(22, 22)
+        painter.scale(1.16, 1.16)
+        painter.translate(-18, -18)
+        painter.fillRect(self.rect(), Qt.transparent)
 
-        cx, cy = self.width() / 2.0, self.height() / 2.0
         if self.is_recording_ui:
-            # Два расходящихся кольца создают эффект «микрофон активирован».
-            for offset in (0.0, 0.5):
-                phase = (self._pulse_phase + offset) % 1.0
-                radius = 9.0 + phase * 9.0
-                alpha = int(150 * (1.0 - phase))
-                pen = QPen(QColor(255, 72, 72, alpha), 1.8)
-                painter.setPen(pen)
-                painter.setBrush(Qt.NoBrush)
-                painter.drawEllipse(QPointF(cx, cy), radius, radius)
-
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(255, 69, 58, 34))
-            painter.drawEllipse(QPointF(cx, cy), 10.0, 10.0)
-
-            levels = self.wave_levels or [5, 10, 15, 10, 5]
-            bar_width, spacing = 2.5, 2.0
-            total_width = len(levels) * bar_width + (len(levels) - 1) * spacing
-            start_x = cx - total_width / 2.0
-            painter.setBrush(QColor(255, 75, 75))
-            for index, level in enumerate(levels):
-                height = max(4.0, min(18.0, float(level)))
-                x = start_x + index * (bar_width + spacing)
-                painter.drawRoundedRect(QRectF(x, cy - height / 2.0, bar_width, height), 1.4, 1.4)
+            painter.setBrush(QColor(255, 69, 58))
+            bar_width = 3
+            spacing = 2
+            start_x = (self.width() - (len(self.wave_levels) * (bar_width + spacing))) / 2
+            for i, h in enumerate(self.wave_levels):
+                x = start_x + i * (bar_width + spacing)
+                y = (self.height() - h) / 2
+                painter.drawRoundedRect(int(x), int(y), bar_width, int(h), 1, 1)
             return
 
         color = QColor(JarvisTheme.TEXT_BRIGHT) if self.isEnabled() else QColor(JarvisTheme.TEXT_DIM)
-        pen = QPen(color, 2.2)
+        pen = QPen(color, 2.5)
         pen.setCapStyle(Qt.RoundCap)
         painter.setPen(pen)
         painter.setBrush(Qt.NoBrush)
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(cx - 5.0, cy - 13.0, 10.0, 16.0), 5.0, 5.0)
-        path.arcMoveTo(cx - 9.0, cy - 7.0, 18.0, 16.0, 0)
-        path.arcTo(cx - 9.0, cy - 7.0, 18.0, 16.0, 0, -180)
-        path.moveTo(cx, cy + 9.0)
-        path.lineTo(cx, cy + 14.0)
-        path.moveTo(cx - 5.0, cy + 14.0)
-        path.lineTo(cx + 5.0, cy + 14.0)
-        painter.drawPath(path)
-
-    def closeEvent(self, event):
-        self._pulse_timer.stop()
-        super().closeEvent(event)
+        arc_path = QPainterPath()
+        arc_path.addRoundedRect(12.0, 5, 11, 15, 8, 9)
+        arc_path.arcMoveTo(8.4, 9, 18, 16, 0)
+        arc_path.arcTo(8.4, 9, 18, 16, 0, -180)
+        arc_path.moveTo(18.4, 25)
+        arc_path.lineTo(18.5, 32)
+        arc_path.moveTo(11.9, 32)
+        painter.drawPath(arc_path)
 
 
 class EnterButton(QPushButton):
