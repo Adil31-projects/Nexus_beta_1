@@ -2154,7 +2154,11 @@ class SettingsDialog(NexusDialog):
         layout.addWidget(QLabel("API-ключ:"))
         self.api_key_input = QLineEdit()
         self.api_key_input.setEchoMode(QLineEdit.Password)
-        self.api_key_input.setText(self._keys.get(self._shown_provider, ""))
+        initial_provider = self._effective_provider() if self._shown_provider == "auto" else self._shown_provider
+        self.api_key_input.setText(
+            self._keys.get(self._shown_provider, "")
+            or (self._keys.get(initial_provider, "") if self._shown_provider == "auto" and initial_provider else "")
+        )
         layout.addWidget(self.api_key_input)
 
         self.provider_hint = QLabel("")
@@ -2286,11 +2290,37 @@ class SettingsDialog(NexusDialog):
         self._save_shortcut.activated.connect(self.accept)
     # ---------- ИИ-провайдер, ключ и модель ----------
     def _effective_provider(self):
-        """Реальный провайдер: выбранный вручную или определённый по формату ключа."""
-        provider_id = self.provider_combo.currentData() or "auto"
-        if provider_id == "auto":
-            return detect_provider_by_key(self.api_key_input.text())
-        return provider_id
+        """Resolve the active provider from the visible key or one saved provider key."""
+        selected = self.provider_combo.currentData() or "auto"
+        if selected != "auto":
+            return selected
+        visible_key = clean_api_key(self.api_key_input.text())
+        detected = detect_provider_by_key(visible_key)
+        if detected:
+            return detected
+        saved = [
+            (str(provider_id), clean_api_key(value))
+            for provider_id, value in self._keys.items()
+            if provider_id in AI_PROVIDERS and provider_id != "custom" and clean_api_key(value)
+        ]
+        if len(saved) == 1:
+            return saved[0][0]
+        exact = [
+            (provider_id, value) for provider_id, value in saved
+            if detect_provider_by_key(value) == provider_id
+        ]
+        return exact[0][0] if len(exact) == 1 else None
+
+    def _effective_api_key(self):
+        """Return the key belonging to the effective provider."""
+        selected = self.provider_combo.currentData() or "auto"
+        visible_key = clean_api_key(self.api_key_input.text())
+        if selected != "auto":
+            return visible_key or clean_api_key(self._keys.get(selected, ""))
+        if visible_key:
+            return visible_key
+        provider_id = self._effective_provider()
+        return clean_api_key(self._keys.get(provider_id, "")) if provider_id else ""
 
     def _current_model_id(self) -> str:
         """ID модели: из списка (по подписи) либо введённый вручную текст."""
@@ -2315,11 +2345,16 @@ class SettingsDialog(NexusDialog):
         self.model_combo.blockSignals(False)
 
     def _store_provider_fields(self):
-        """Запоминает ключ и модель для провайдера, который сейчас показан в окне."""
-        self._keys[self._shown_provider] = clean_api_key(self.api_key_input.text())
+        """Save the visible key and associate the model with its actual provider."""
+        visible_key = clean_api_key(self.api_key_input.text())
+        if visible_key:
+            self._keys[self._shown_provider] = visible_key
+        elif self._shown_provider != "auto":
+            self._keys[self._shown_provider] = ""
         model_id = self._current_model_id()
-        if model_id:
-            self._models[self._shown_provider] = model_id
+        provider_slot = self._effective_provider() if self._shown_provider == "auto" else self._shown_provider
+        if model_id and provider_slot:
+            self._models[provider_slot] = model_id
 
     def _refresh_provider_ui(self):
         """Подстраивает подсказки, список моделей и поле адреса под провайдера."""
@@ -2337,16 +2372,22 @@ class SettingsDialog(NexusDialog):
             )
         else:
             self.provider_hint.setText("")
+        model_slot = effective if selected == "auto" and effective else selected
         self._fill_models(
             provider.get("models", []),
-            self._models.get(selected) or provider.get("default_model", ""),
+            self._models.get(model_slot) or self._models.get(selected)
+            or provider.get("default_model", ""),
         )
 
     def _on_provider_changed(self):
         self._store_provider_fields()  # сохраняем поля прежнего провайдера
         self._shown_provider = self.provider_combo.currentData() or "auto"
         self.api_key_input.blockSignals(True)
-        self.api_key_input.setText(self._keys.get(self._shown_provider, ""))
+        effective = self._effective_provider() if self._shown_provider == "auto" else self._shown_provider
+        self.api_key_input.setText(
+            self._keys.get(self._shown_provider, "")
+            or (self._keys.get(effective, "") if self._shown_provider == "auto" and effective else "")
+        )
         self.api_key_input.blockSignals(False)
         self._auto_detected = detect_provider_by_key(self.api_key_input.text())
         self._refresh_provider_ui()
@@ -2372,7 +2413,7 @@ class SettingsDialog(NexusDialog):
         base_url = self.base_url_input.text().strip() if provider_id == "custom" else ""
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            model_ids, error = fetch_ai_models(provider_id, self.api_key_input.text(), base_url)
+            model_ids, error = fetch_ai_models(provider_id, self._effective_api_key(), base_url)
         finally:
             QApplication.restoreOverrideCursor()
         if error:
@@ -2402,7 +2443,7 @@ class SettingsDialog(NexusDialog):
             return
         provider = AI_PROVIDERS[provider_id]
         label = provider["label"]
-        key = self.api_key_input.text()
+        key = self._effective_api_key()
         model = self._current_model_id() or provider["default_model"]
         base_url = self.base_url_input.text().strip() if provider_id == "custom" else ""
 
