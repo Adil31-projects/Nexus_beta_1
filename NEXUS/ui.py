@@ -2368,7 +2368,7 @@ class SettingsDialog(NexusDialog):
         if selected == "auto":
             self.provider_hint.setText(
                 f"Определён провайдер: {provider['label']}" if provider
-                else "Вставьте ключ — провайдер определится сам (или выберите его вручную)."
+                else "Авто распознаёт известные форматы ключей. Для DeepSeek, Mistral, Together AI и старых ключей sk- выберите провайдера вручную."
             )
         else:
             self.provider_hint.setText("")
