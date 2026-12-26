@@ -19,12 +19,11 @@ def _create_secure_http_client() -> httpx.Client:
 
 
 # ====================== ИИ-ПРОВАЙДЕРЫ (ЛЮБЫЕ API-КЛЮЧИ) ======================
-# Nexus работает с любым провайдером, у которого есть OpenAI-совместимый
-# Chat Completions API (POST {base_url}/chat/completions): Groq, OpenAI, Anthropic,
-# Google Gemini, OpenRouter, DeepSeek, Mistral, xAI, Together AI, а также с
-# локальными серверами (Ollama, LM Studio, vLLM) и любым другим адресом через
-# пункт «Свой сервер». Запрос уходит напрямую на выбранный адрес, ключ нигде
-# не логируется (см. mask_secrets).
+# Большинство провайдеров используют OpenAI-совместимый Chat Completions API:
+# Groq, OpenAI, Google Gemini, OpenRouter, DeepSeek, Mistral, xAI, Together AI,
+# Ollama, LM Studio, vLLM и другие серверы через «Свой сервер».
+# Anthropic использует отдельный нативный Messages API-адаптер ниже.
+# Запрос уходит напрямую на выбранный адрес, ключи маскируются в сообщениях об ошибках.
 #
 # Списки моделей ниже — лишь подсказки. В настройках можно ввести ЛЮБОЙ ID модели
 # вручную или нажать «Загрузить список моделей» — Nexus спросит у провайдера,
@@ -55,8 +54,8 @@ AI_PROVIDERS = {
         "label": "Anthropic (Claude)",
         "base_url": "https://api.anthropic.com/v1",
         "key_hint": "sk-ant-...",
-        "default_model": "claude-sonnet-5-5",
-        "models": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+        "default_model": "",
+        "models": [],
         "token_param": "max_tokens",
         "max_temperature": 1.0,
     },
