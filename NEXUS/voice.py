@@ -1,6 +1,7 @@
 """Nexus application module."""
 from __future__ import annotations
 from .config import *
+from .voice_api import VoiceAPIError, transcribe_audio, synthesize_audio
 
 """
 nexus_wake.py — Быстрый офлайн wake-word детектор на Vosk.
@@ -390,23 +391,26 @@ class TTSWorker(QThread):
     queue_idle = Signal()
     voice_error = Signal(str)
 
-    def __init__(self, voice_id=None):
+    def __init__(self, voice_id=None, voice_settings=None):
         super().__init__()
         self.queue = queue.Queue()
         self.is_running = True
         self._is_speaking = False
         self._voice_lock = threading.Lock()
         self._voice_id = voice_id
+        self._voice_settings = dict(voice_settings or {})
         self._rvc_converter = None
         self._rvc_error_reported = False
         self._silero_model = None
         self._silero_load_error = None
         self._silero_error_reported = False
 
-    def set_voice(self, voice_id):
-        """Применяет выбранный голос к следующей реплике без перезапуска потока."""
+    def set_voice(self, voice_id, voice_settings=None):
+        """Применяет голос и настройки API к следующей реплике без перезапуска потока."""
         with self._voice_lock:
             self._voice_id = voice_id
+            if voice_settings is not None:
+                self._voice_settings = dict(voice_settings)
             if voice_id == "silero":
                 self._silero_load_error = None
                 self._silero_error_reported = False
@@ -414,6 +418,25 @@ class TTSWorker(QThread):
     def _current_voice_id(self):
         with self._voice_lock:
             return self._voice_id
+
+    def _speak_with_cloud(self, text: str, provider_id: str) -> bool:
+        settings = dict(self._voice_settings)
+        keys = settings.get("voice_api_keys") or {}
+        api_key = str(keys.get(provider_id) or "")
+        audio_bytes, sample_rate = synthesize_audio(
+            text=text,
+            provider_id=provider_id,
+            api_key=api_key,
+            voice_id=str(settings.get("tts_voice_id") or ""),
+            model=str(settings.get("tts_model") or ""),
+        )
+        if not audio_bytes:
+            raise VoiceAPIError("Голосовой API вернул пустое аудио.")
+        samples = np.frombuffer(audio_bytes, dtype="<i2")
+        if samples.size == 0:
+            raise VoiceAPIError("Не удалось декодировать PCM-аудио от голосового API.")
+        sd.play(samples, samplerate=sample_rate, blocking=True)
+        return True
 
     def _speak_with_silero(self, text: str) -> bool:
         if self._silero_model is None:
@@ -593,7 +616,17 @@ class TTSWorker(QThread):
                     self._is_speaking = True
                     self.speaking_started.emit(text)
                     try:
-                        if requested_voice == "silero":
+                        cloud_provider = str(self._voice_settings.get("tts_provider") or "local")
+                        if cloud_provider in ("elevenlabs", "fish_audio"):
+                            try:
+                                self._speak_with_cloud(text, cloud_provider)
+                            except Exception as voice_error:
+                                self.voice_error.emit(str(voice_error))
+                                if engine is None:
+                                    raise
+                                engine.say(text)
+                                engine.runAndWait()
+                        elif requested_voice == "silero":
                             try:
                                 self._speak_with_silero(text)
                                 self._silero_error_reported = False
@@ -700,8 +733,21 @@ class ScreenWatchWorker(QThread):
                 pass
 
 
-def _recognize_speech(audio_bytes: bytes, sample_rate: int, recognizer) -> str:
-    """Сначала распознаёт речь локально через Vosk, затем использует Google как резерв."""
+def _recognize_speech(audio_bytes: bytes, sample_rate: int, recognizer, voice_settings=None) -> str:
+    """Uses the configured STT provider, with local Vosk as the default."""
+    voice_settings = voice_settings if isinstance(voice_settings, dict) else {}
+    stt_provider = str(voice_settings.get("stt_provider") or "local")
+    if stt_provider in ("openai", "groq"):
+        keys = voice_settings.get("voice_api_keys") or {}
+        return transcribe_audio(
+            audio_bytes, sample_rate, stt_provider,
+            str(keys.get(stt_provider) or ""),
+            language=str(voice_settings.get("stt_language") or "ru"),
+            model=str(voice_settings.get("stt_model") or "") or None,
+        )
+    if stt_provider == "google":
+        audio_data = sr.AudioData(audio_bytes, sample_rate, 2)
+        return recognizer.recognize_google(audio_data, language="ru-RU")
     if VOSK_AVAILABLE:
         try:
             vosk_recognizer = KaldiRecognizer(_get_vosk_model(), sample_rate)
@@ -722,8 +768,9 @@ class SpeechWorker(QThread):
     text_recognized = Signal(str)
     volume_level = Signal(list)
 
-    def __init__(self, silence_timeout: float = 1.2, max_duration: float = 25.0):
+    def __init__(self, silence_timeout: float = 1.2, max_duration: float = 25.0, voice_settings=None):
         super().__init__()
+        self.voice_settings = dict(voice_settings or {})
         self.is_recording = True
         self.silence_timeout = max(0.5, float(silence_timeout))
         self.max_duration = max(3.0, float(max_duration))
@@ -790,7 +837,7 @@ class SpeechWorker(QThread):
 
             if audio_bytes and has_speech:
                 try:
-                    text = _recognize_speech(audio_bytes, sample_rate, r)
+                    text = _recognize_speech(audio_bytes, sample_rate, r, self.voice_settings)
                     self.text_recognized.emit(text)
                 except Exception as exc:
                     if DEBUG:
@@ -816,8 +863,9 @@ class ContinuousVoiceWorker(QThread):
     SAMPLE_RATE = 16000
     BLOCK_SIZE = 1600  # Ещё меньшие блоки → ниже задержка
 
-    def __init__(self):
+    def __init__(self, voice_settings=None):
         super().__init__()
+        self.voice_settings = dict(voice_settings or {})
         self.active = True
         self._paused = False
         self._pause_lock = threading.Lock()
@@ -901,7 +949,7 @@ class ContinuousVoiceWorker(QThread):
 
                     if speech_detected and len(audio_bytes) > sample_rate:
                         try:
-                            text = _recognize_speech(audio_bytes, sample_rate, r)
+                            text = _recognize_speech(audio_bytes, sample_rate, r, self.voice_settings)
                             if text and text.strip():
                                 self.text_recognized.emit(text.strip())
                                 while self.active and is_paused():
