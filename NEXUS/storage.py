@@ -2,7 +2,7 @@
 from __future__ import annotations
 from .config import *
 
-_SENSITIVE_SETTING_KEYS = ("api_keys",)
+_SENSITIVE_SETTING_KEYS = ("api_keys", "groq_api_key")
 _SENSITIVE_PLUGIN_FIELDS = {
     "github": ("token",),
     "telegram": ("bot_token",),
@@ -257,6 +257,9 @@ def _encrypt_settings_inplace(settings: dict) -> dict:
             k: _encrypt_secret_for_storage(v) if isinstance(v, str) and v else v
             for k, v in api_keys.items()
         }
+    legacy_groq_key = settings.get("groq_api_key")
+    if isinstance(legacy_groq_key, str) and legacy_groq_key:
+        settings["groq_api_key"] = _encrypt_secret_for_storage(legacy_groq_key)
     plugins = settings.get("plugins")
     if isinstance(plugins, dict):
         for plug, fields in _SENSITIVE_PLUGIN_FIELDS.items():
@@ -279,6 +282,9 @@ def _decrypt_settings_inplace(settings: dict) -> dict:
             k: (decrypt_secret(v) if isinstance(v, str) and str(v).startswith("enc:") else v)
             for k, v in api_keys.items()
         }
+    legacy_groq_key = settings.get("groq_api_key")
+    if isinstance(legacy_groq_key, str) and legacy_groq_key.startswith("enc:"):
+        settings["groq_api_key"] = decrypt_secret(legacy_groq_key)
     plugins = settings.get("plugins")
     if isinstance(plugins, dict):
         for plug, fields in _SENSITIVE_PLUGIN_FIELDS.items():
