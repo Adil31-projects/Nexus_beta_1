@@ -2154,9 +2154,15 @@ class SettingsDialog(NexusDialog):
         layout.addWidget(self.tts_api_key_input)
 
         layout.addWidget(QLabel("Voice ID / Reference ID:"))
-        self.tts_voice_id_input = QLineEdit(str(current_settings.get("tts_voice_id") or ""))
-        self.tts_voice_id_input.setPlaceholderText("ID голоса из библиотеки провайдера")
+        self.tts_voice_id_input = QComboBox()
+        self.tts_voice_id_input.setEditable(True)
+        self.tts_voice_id_input.setInsertPolicy(QComboBox.NoInsert)
+        self.tts_voice_id_input.setCurrentText(str(current_settings.get("tts_voice_id") or ""))
+        self.tts_voice_id_input.setToolTip("Загрузите список голосов или вставьте Voice ID / Reference ID вручную.")
         layout.addWidget(self.tts_voice_id_input)
+        self.tts_load_voices_button = QPushButton("Загрузить мои голоса")
+        self.tts_load_voices_button.clicked.connect(self.load_tts_voices)
+        layout.addWidget(self.tts_load_voices_button)
 
         layout.addWidget(QLabel("TTS model (необязательно):"))
         self.tts_model_input = QLineEdit(str(current_settings.get("tts_model") or ""))
@@ -2631,6 +2637,40 @@ class SettingsDialog(NexusDialog):
         self.contrast_secondary = self._color_picker.color()
         self._apply_selected_theme()
 
+    def _current_tts_voice_id(self):
+        combo = self.tts_voice_id_input
+        index = combo.currentIndex()
+        if index >= 0 and combo.currentText() == combo.itemText(index):
+            return str(combo.itemData(index) or combo.currentText()).strip()
+        return combo.currentText().strip()
+
+    def load_tts_voices(self):
+        provider_id = self.tts_provider_combo.currentData() or "local"
+        if provider_id == "local":
+            QMessageBox.information(self, "Голоса", "Список облачных голосов доступен после выбора ElevenLabs или Fish Audio.")
+            return
+        try:
+            from .voice_api import fetch_tts_voices
+            voices = fetch_tts_voices(provider_id, self.tts_api_key_input.text().strip())
+            if not voices:
+                QMessageBox.information(self, "Голоса", "Провайдер не вернул список голосов. Введите ID вручную.")
+                return
+            current_id = self._current_tts_voice_id()
+            self.tts_voice_id_input.clear()
+            for voice in voices:
+                self.tts_voice_id_input.addItem(
+                    f"{voice['name']}  ·  {voice['id']}",
+                    userData=voice["id"],
+                )
+            selected = self.tts_voice_id_input.findData(current_id)
+            if selected >= 0:
+                self.tts_voice_id_input.setCurrentIndex(selected)
+            else:
+                self.tts_voice_id_input.setCurrentIndex(0)
+            QMessageBox.information(self, "Голоса", f"Загружено голосов: {len(voices)}.")
+        except Exception as error:
+            QMessageBox.warning(self, "Голоса", str(error)[:900])
+
     def test_tts_connection(self):
         provider_id = self.tts_provider_combo.currentData() or "local"
         if provider_id == "local":
@@ -2643,7 +2683,7 @@ class SettingsDialog(NexusDialog):
                 "Проверка голосового API Nexus.",
                 provider_id,
                 api_key,
-                self.tts_voice_id_input.text().strip(),
+                self._current_tts_voice_id(),
                 self.tts_model_input.text().strip(),
             )
             samples = np.frombuffer(audio_bytes, dtype="<i2")
