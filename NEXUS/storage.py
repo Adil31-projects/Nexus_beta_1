@@ -257,6 +257,12 @@ def _encrypt_settings_inplace(settings: dict) -> dict:
             k: _encrypt_secret_for_storage(v) if isinstance(v, str) and v else v
             for k, v in api_keys.items()
         }
+    voice_api_keys = settings.get("voice_api_keys")
+    if isinstance(voice_api_keys, dict):
+        settings["voice_api_keys"] = {
+            k: _encrypt_secret_for_storage(v) if isinstance(v, str) and v else v
+            for k, v in voice_api_keys.items()
+        }
     legacy_groq_key = settings.get("groq_api_key")
     if isinstance(legacy_groq_key, str) and legacy_groq_key:
         settings["groq_api_key"] = _encrypt_secret_for_storage(legacy_groq_key)
@@ -281,6 +287,12 @@ def _decrypt_settings_inplace(settings: dict) -> dict:
         settings["api_keys"] = {
             k: (decrypt_secret(v) if isinstance(v, str) and str(v).startswith("enc:") else v)
             for k, v in api_keys.items()
+        }
+    voice_api_keys = settings.get("voice_api_keys")
+    if isinstance(voice_api_keys, dict):
+        settings["voice_api_keys"] = {
+            k: (decrypt_secret(v) if isinstance(v, str) and str(v).startswith("enc:") else v)
+            for k, v in voice_api_keys.items()
         }
     legacy_groq_key = settings.get("groq_api_key")
     if isinstance(legacy_groq_key, str) and legacy_groq_key.startswith("enc:"):
