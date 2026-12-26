@@ -98,6 +98,49 @@ def transcribe_audio(
         raise VoiceAPIError(f"Не удалось подключиться к {provider_id}: {type(error).__name__}") from None
 
 
+def fetch_tts_voices(provider_id: str, api_key: str) -> list[dict]:
+    """Fetch available voices for the selected cloud TTS provider."""
+    if not api_key:
+        raise VoiceAPIError("Сначала вставьте API-ключ TTS.")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30.0, connect=12.0), follow_redirects=False) as client:
+            if provider_id == "elevenlabs":
+                response = client.get(
+                    "https://api.elevenlabs.io/v1/voices",
+                    headers={"xi-api-key": api_key},
+                )
+                _raise_response_error(response, api_key)
+                payload = response.json()
+                voices = payload.get("voices", []) if isinstance(payload, dict) else []
+                return [
+                    {"id": str(item.get("voice_id")), "name": str(item.get("name") or item.get("voice_id"))}
+                    for item in voices if isinstance(item, dict) and item.get("voice_id")
+                ]
+            if provider_id == "fish_audio":
+                response = client.get(
+                    "https://api.fish.audio/model",
+                    params={"self": "true", "page_size": 100},
+                    headers={"Authorization": f"Bearer {api_key}"},
+                )
+                _raise_response_error(response, api_key)
+                payload = response.json()
+                if isinstance(payload, dict):
+                    voices = payload.get("items") or payload.get("data") or payload.get("models") or []
+                else:
+                    voices = payload if isinstance(payload, list) else []
+                return [
+                    {"id": str(item.get("_id") or item.get("id") or item.get("reference_id")),
+                     "name": str(item.get("title") or item.get("name") or item.get("_id") or item.get("id"))}
+                    for item in voices
+                    if isinstance(item, dict) and (item.get("_id") or item.get("id") or item.get("reference_id"))
+                ]
+            raise VoiceAPIError("Список голосов доступен только для ElevenLabs и Fish Audio.")
+    except VoiceAPIError:
+        raise
+    except httpx.HTTPError as error:
+        raise VoiceAPIError(f"Не удалось загрузить голоса: {type(error).__name__}") from None
+
+
 def synthesize_audio(
     text: str,
     provider_id: str,
