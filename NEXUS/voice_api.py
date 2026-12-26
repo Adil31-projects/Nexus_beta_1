@@ -10,6 +10,7 @@ import wave
 from typing import Dict, Optional, Tuple
 
 import httpx
+import numpy as np
 
 
 STT_PROVIDERS = {
@@ -123,7 +124,7 @@ def synthesize_audio(
                 return response.content, 24000
 
             if provider_id == "fish_audio":
-                payload = {"text": text, "format": "pcm", "sample_rate": 24000, "latency": "balanced"}
+                payload = {"text": text, "format": "wav", "sample_rate": 24000, "latency": "balanced"}
                 if voice_id:
                     payload["reference_id"] = voice_id
                 response = client.post(
@@ -136,7 +137,20 @@ def synthesize_audio(
                     json=payload,
                 )
                 _raise_response_error(response, api_key)
-                return response.content, 24000
+                try:
+                    with wave.open(io.BytesIO(response.content), "rb") as wav:
+                        channels = wav.getnchannels()
+                        sample_width = wav.getsampwidth()
+                        sample_rate = wav.getframerate()
+                        frames = wav.readframes(wav.getnframes())
+                    if sample_width != 2:
+                        raise VoiceAPIError("Fish Audio вернул WAV не в формате 16-bit PCM.")
+                    samples = np.frombuffer(frames, dtype="<i2")
+                    if channels > 1:
+                        samples = samples.reshape(-1, channels).mean(axis=1).astype("<i2")
+                    return samples.tobytes(), sample_rate
+                except (wave.Error, ValueError) as error:
+                    raise VoiceAPIError(f"Не удалось прочитать WAV от Fish Audio: {error}") from None
 
             raise VoiceAPIError(f"Неизвестный TTS-провайдер: {provider_id}")
     except VoiceAPIError:
