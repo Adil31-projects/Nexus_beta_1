@@ -234,6 +234,16 @@ def resolve_ai_config(settings: dict) -> dict:
     if not saved_model and selected in (provider_id, "auto"):
         saved_model = settings.get("model", "")
     model = str(saved_model or provider["default_model"] or "").strip()
+    if not base_url:
+        return {
+            "provider": provider_id, "api_key": api_key, "base_url": "", "model": model,
+            "error": "Не указан Base URL для выбранного API-провайдера.",
+        }
+    if not model:
+        return {
+            "provider": provider_id, "api_key": api_key, "base_url": base_url, "model": "",
+            "error": "Не указана модель. Введите ID модели или загрузите список моделей из API.",
+        }
     return {"provider": provider_id, "api_key": api_key, "base_url": base_url, "model": model}
 
 
