@@ -2162,6 +2162,9 @@ class SettingsDialog(NexusDialog):
         self.tts_model_input = QLineEdit(str(current_settings.get("tts_model") or ""))
         self.tts_model_input.setPlaceholderText("По умолчанию: eleven_multilingual_v2 / s3-pro")
         layout.addWidget(self.tts_model_input)
+        self.tts_test_button = QPushButton("Проверить TTS API и прослушать тест")
+        self.tts_test_button.clicked.connect(self.test_tts_connection)
+        layout.addWidget(self.tts_test_button)
 
         self.tts_provider_combo.currentIndexChanged.connect(
             lambda *_: self.tts_api_key_input.setText(
@@ -2201,6 +2204,9 @@ class SettingsDialog(NexusDialog):
         self.stt_model_input = QLineEdit(str(current_settings.get("stt_model") or ""))
         self.stt_model_input.setPlaceholderText("По умолчанию: whisper-1 / whisper-large-v3-turbo")
         layout.addWidget(self.stt_model_input)
+        self.stt_test_button = QPushButton("Проверить STT API-ключ")
+        self.stt_test_button.clicked.connect(self.test_stt_connection)
+        layout.addWidget(self.stt_test_button)
 
         self.stt_provider_combo.currentIndexChanged.connect(
             lambda *_: self.stt_api_key_input.setText(
@@ -2624,6 +2630,58 @@ class SettingsDialog(NexusDialog):
     def _accept_color(self):
         self.contrast_secondary = self._color_picker.color()
         self._apply_selected_theme()
+
+    def test_tts_connection(self):
+        provider_id = self.tts_provider_combo.currentData() or "local"
+        if provider_id == "local":
+            QMessageBox.information(self, "Голос", "Выбран локальный TTS. Облачный API не используется.")
+            return
+        try:
+            from .voice_api import synthesize_audio
+            api_key = self.tts_api_key_input.text().strip()
+            audio_bytes, sample_rate = synthesize_audio(
+                "Проверка голосового API Nexus.",
+                provider_id,
+                api_key,
+                self.tts_voice_id_input.text().strip(),
+                self.tts_model_input.text().strip(),
+            )
+            samples = np.frombuffer(audio_bytes, dtype="<i2")
+            if samples.size == 0:
+                raise RuntimeError("Провайдер вернул пустой аудиофайл.")
+            sd.play(samples, samplerate=sample_rate, blocking=True)
+            QMessageBox.information(self, "Голосовой API", "Подключение успешно. Тестовая фраза воспроизведена.")
+        except Exception as error:
+            QMessageBox.warning(self, "Ошибка голосового API", str(error)[:900])
+
+    def test_stt_connection(self):
+        provider_id = self.stt_provider_combo.currentData() or "local"
+        if provider_id in ("local", "google"):
+            QMessageBox.information(self, "Распознавание речи", "Для выбранного STT отдельный API-ключ не требуется.")
+            return
+        endpoint = (
+            "https://api.openai.com/v1/models"
+            if provider_id == "openai"
+            else "https://api.groq.com/openai/v1/models"
+        )
+        api_key = self.stt_api_key_input.text().strip()
+        if not api_key:
+            QMessageBox.warning(self, "STT API", "Сначала вставьте API-ключ.")
+            return
+        try:
+            response = httpx.get(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=15.0,
+                follow_redirects=False,
+            )
+            if response.status_code == 200:
+                QMessageBox.information(self, "STT API", "Ключ принят. Список моделей доступен.")
+            else:
+                detail = (response.text or "")[:400].replace(api_key, "***")
+                QMessageBox.warning(self, "STT API", f"HTTP {response.status_code}: {detail}")
+        except Exception as error:
+            QMessageBox.warning(self, "STT API", f"Не удалось проверить подключение: {type(error).__name__}: {error}")
 
     def get_settings(self):
         self._store_provider_fields()
