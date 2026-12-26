@@ -231,7 +231,7 @@ def resolve_ai_config(settings: dict) -> dict:
 
     provider_models = settings.get("provider_models") or {}
     saved_model = provider_models.get(provider_id, "") if isinstance(provider_models, dict) else ""
-    if not saved_model and selected == provider_id:
+    if not saved_model and selected in (provider_id, "auto"):
         saved_model = settings.get("model", "")
     model = str(saved_model or provider["default_model"] or "").strip()
     return {"provider": provider_id, "api_key": api_key, "base_url": base_url, "model": model}
