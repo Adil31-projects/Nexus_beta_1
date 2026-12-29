@@ -6,7 +6,9 @@ The project is designed to work with different AI providers and give users more 
 
 ## Features
 
-- **AI Chat** — Connect to different AI providers, including OpenAI, Groq, Gemini, Anthropic, DeepSeek, and OpenRouter.
+- **AI Chat** — Connect to different AI providers, including Groq, OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Mistral, xAI, Together AI, or your own OpenAI-compatible server.
+- **Multiple API Keys** — Automatically switch to the next key when one is rejected or hits a limit.
+- **Messengers** — Chat with NEXUS from Telegram or WhatsApp (via Green API) while the app is open.
 - **AI Agent** — Handle multi-step tasks using available tools.
 - **Skills** — Extend the assistant with built-in and custom skills.
 - **Computer Use** — Interact with desktop applications and perform supported actions.
@@ -14,7 +16,7 @@ The project is designed to work with different AI providers and give users more 
 - **Web Search** — Find information online and analyze web pages.
 - **Voice Assistant** — Use voice input and speech recognition with Vosk.
 - **Image Generation** — Generate images through supported services.
-- **Integrations** — Connect external services such as GitHub, Telegram, and other tools.
+- **Integrations** — Connect external services through plugins.
 - **Workspace** — Work with code, documents, spreadsheets, and presentations.
 
 ## Getting Started
@@ -53,22 +55,18 @@ Activate it:
 
 ### 3. Install dependencies
 
-Update pip and install the required packages:
-
 ```bash
 python -m pip install --upgrade pip
-python -m pip install PySide6 numpy sounddevice markdown Pygments requests httpx SpeechRecognition selenium
+python -m pip install -r NEXUS/requirements.txt cryptography
 ```
 
 ### 4. Launch the application
 
-Once the installation is complete, run:
-
 ```bash
-python Nexus_File
+python -m NEXUS
 ```
 
-NEXUS should now open.
+`python Nexus_File` also works.
 
 ## Configuration
 
@@ -83,7 +81,11 @@ On the first launch, you'll need to connect an AI provider.
 
 Different providers have different models, limits, and pricing. Some offer free API access with usage restrictions.
 
-Keep your API keys private and never commit them to a public repository.
+API keys can also be read from environment variables. NEXUS keeps its local credentials in `~/.nexus`, outside the project folder. Never commit your keys to a public repository.
+
+### Telegram and WhatsApp
+
+Add your Telegram bot token or Green API details in the messenger settings, then list the allowed contacts. NEXUS replies with text only, and messages from messengers cannot control your computer.
 
 ## Using NEXUS
 
@@ -110,7 +112,21 @@ Some features depend on additional Python packages:
 python -m pip install vosk pyautogui openpyxl python-docx python-pptx reportlab pypdf pyperclip
 ```
 
-A few components also require separate configuration. For example, Vosk needs a downloaded speech recognition model before offline voice recognition can work.
+A few components also require separate configuration. Offline voice recognition uses Vosk. The small Russian model (`vosk-model-small-ru-0.22`) is included in the repository root; keep that folder there.
+
+## Project Structure
+
+| Path (in `NEXUS/`) | Purpose |
+|---|---|
+| `main.py` | Application entry point |
+| `ui.py`, `ui_mods.py`, `animations.py` | Interface and animations |
+| `ai.py`, `core.py`, `skills.py` | AI providers, agent logic, and skills |
+| `computer_use.py`, `input_control.py`, `vision.py` | Desktop control and screen/camera capture |
+| `voice.py` | Speech input and output |
+| `memory.py`, `storage.py` | Memory, chat history, and settings |
+| `credentials.py`, `keypool.py`, `crypto.py` | API keys and encryption |
+| `messengers.py` | Telegram and WhatsApp bridges |
+| `config.py` | Shared configuration |
 
 ## Troubleshooting
 
