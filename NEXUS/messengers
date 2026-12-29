@@ -1,0 +1,168 @@
+"""Мост Nexus с Telegram (Bot API) и WhatsApp (через сервис Green API).
+
+Работает, пока Nexus открыт. Отвечает только разрешённым контактам и только
+текстом: сообщения из мессенджеров не могут управлять компьютером.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+import requests
+from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QVBoxLayout, QWidget
+
+from .ai import ask_online_ai
+
+CONFIG_FILE = Path.home() / ".nexus" / "messengers.json"
+SYSTEM = ("Ты Nexus, отвечаешь в мессенджере. Пиши коротко, обычным текстом. "
+          "Ты не можешь управлять компьютером, создавать файлы и выполнять команды.")
+FIELDS = (
+    ("tg_token", "Telegram: токен бота от @BotFather", True),
+    ("tg_allowed", "Telegram: разрешённые ID через запятую", False),
+    ("wa_url", "WhatsApp: apiUrl из Green API", False),
+    ("wa_id", "WhatsApp: idInstance", False),
+    ("wa_token", "WhatsApp: apiTokenInstance", True),
+    ("wa_allowed", "WhatsApp: разрешённые номера через запятую", False),
+)
+_stop = threading.Event()
+
+
+def load_config() -> dict:
+    try:
+        return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(config: dict) -> None:
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(CONFIG_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(config, handle, ensure_ascii=False, indent=2)
+
+
+def _allowed(value: str) -> set[str]:
+    """«+7 700 123-45-67, 42» -> {"77001234567", "42"}."""
+    parts = str(value or "").replace(";", ",").split(",")
+    return {d for d in ("".join(c for c in p if c.isdigit()) for p in parts) if d}
+
+
+class _Chat:
+    """Ответ ИИ с короткой памятью по каждому собеседнику."""
+
+    def __init__(self, model):
+        self.model, self.history = model, {}
+
+    def reply(self, who: str, text: str) -> str:
+        past = self.history.setdefault(who, [])
+        past.append({"role": "user", "content": text})
+        answer = ask_online_ai(text, [{"role": "system", "content": SYSTEM}, *past],
+                               preferred_model=self.model())
+        past.append({"role": "assistant", "content": answer})
+        del past[:-10]
+        return answer[:4000]
+
+
+def _telegram(config, chat, stop):
+    url = f"https://api.telegram.org/bot{config['tg_token']}/"
+    allowed, offset = _allowed(config.get("tg_allowed")), None
+    while not stop.is_set():
+        try:
+            data = requests.get(url + "getUpdates", params={"offset": offset, "timeout": 20},
+                                timeout=30).json()
+            if not data.get("ok"):
+                print("[Telegram]", data.get("description"))
+                stop.wait(10)
+            for update in data.get("result", []):
+                offset = update["update_id"] + 1
+                message = update.get("message") or {}
+                text = message.get("text")
+                # Только личные чаты: в группе писать может кто угодно.
+                if not text or message.get("chat", {}).get("type") != "private" or stop.is_set():
+                    continue
+                user = str(message["from"]["id"])
+                answer = (chat.reply("tg" + user, text) if user in allowed else
+                          f"Доступ закрыт. Ваш ID: {user}. Добавьте его в настройках Nexus.")
+                requests.post(url + "sendMessage", timeout=30,
+                              json={"chat_id": message["chat"]["id"], "text": answer})
+        except Exception as error:
+            # Текст ошибки requests содержит URL с токеном — не печатаем его.
+            print("[Telegram] ошибка связи:", type(error).__name__)
+            stop.wait(5)
+
+
+def _whatsapp(config, chat, stop):
+    base = f"{(config.get('wa_url') or 'https://api.green-api.com').rstrip('/')}/waInstance{config['wa_id']}"
+    token, allowed = config["wa_token"], _allowed(config.get("wa_allowed"))
+    while not stop.is_set():
+        try:
+            response = requests.get(f"{base}/receiveNotification/{token}",
+                                    params={"receiveTimeout": 20}, timeout=30)
+            response.raise_for_status()
+            note = response.json()
+            if not note:
+                continue
+            # Удаляем из очереди сразу, чтобы не ответить дважды.
+            requests.delete(f"{base}/deleteNotification/{token}/{note['receiptId']}", timeout=30)
+            body = note.get("body") or {}
+            data = body.get("messageData") or {}
+            text = ((data.get("textMessageData") or {}).get("textMessage")
+                    or (data.get("extendedTextMessageData") or {}).get("text"))
+            chat_id = (body.get("senderData") or {}).get("chatId", "")
+            number, _, domain = chat_id.partition("@")
+            # Чужим и группам не отвечаем: это личный аккаунт WhatsApp.
+            if (body.get("typeWebhook") == "incomingMessageReceived" and text
+                    and domain == "c.us" and number in allowed and not stop.is_set()):
+                requests.post(f"{base}/sendMessage/{token}", timeout=30,
+                              json={"chatId": chat_id, "message": chat.reply("wa" + number, text)})
+        except Exception as error:
+            print("[WhatsApp] ошибка связи:", type(error).__name__)
+            stop.wait(5)
+
+
+def start_bridges(model) -> None:
+    """Перезапускает мосты. model — функция, возвращающая текущую модель."""
+    global _stop
+    _stop.set()
+    _stop = threading.Event()
+    config, chat = load_config(), _Chat(model)
+    jobs = []
+    if config.get("tg_token") and config.get("tg_enabled", True):
+        jobs.append(_telegram)
+    if config.get("wa_id") and config.get("wa_token") and config.get("wa_enabled", True):
+        jobs.append(_whatsapp)
+    for job in jobs:
+        threading.Thread(target=job, args=(config, chat, _stop), daemon=True).start()
+
+
+class MessengerPanel(QWidget):
+    """Раздел окна плагинов: ИИ отвечает в Telegram и WhatsApp."""
+
+    def __init__(self):
+        super().__init__()
+        config, layout = load_config(), QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.checks, self.inputs = {}, {}
+        for prefix, title in (("tg", "ИИ отвечает в Telegram"), ("wa", "ИИ отвечает в WhatsApp")):
+            check = self.checks[prefix] = QCheckBox(title)
+            check.setChecked(config.get(prefix + "_enabled", True) and bool(config.get(prefix + "_token")))
+            layout.addWidget(check)
+            for key, label, secret in FIELDS:
+                if not key.startswith(prefix):
+                    continue
+                field = self.inputs[key] = QLineEdit(config.get(key, ""))
+                field.setPlaceholderText(label.split(": ", 1)[1])
+                if secret:
+                    field.setEchoMode(QLineEdit.Password)
+                layout.addWidget(field)
+        note = QLabel("Отвечает только перечисленным контактам, пока Nexus открыт. "
+                      "WhatsApp идёт через сторонний сервис Green API.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+
+    def save(self):
+        config = {key: field.text().strip() for key, field in self.inputs.items()}
+        config.update({p + "_enabled": c.isChecked() for p, c in self.checks.items()})
+        save_config(config)
