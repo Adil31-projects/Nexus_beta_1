@@ -38,6 +38,7 @@ try:
         QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient,
         QLinearGradient,
     )
+    from PySide6.QtWidgets import QSpinBox
     from PySide6.QtWidgets import (
         QApplication, QFrame, QHBoxLayout, QLabel,
         QProgressBar, QPushButton, QSizePolicy,
@@ -768,7 +769,7 @@ try:
         QFileDialog, QTextEdit, QWidget,
     )
     from PySide6.QtCore import Qt, Signal
-    from PySide6.QtGui import QColor
+    from PySide6.QtGui import QColor, QFontMetrics, QTextFrameFormat
     _QT = True
 except ImportError:
     _QT = False
@@ -803,7 +804,11 @@ if _QT:
             preferred_size = preferred_size.expandedTo(QSize(640, 480))
         if isinstance(dialog, _QtMessageBox):
             # В компактном embedded-диалоге нижняя строка кнопок обрезалась.
-            preferred_size = preferred_size.expandedTo(QSize(520, 230))
+            font = dialog.font()
+            font.setPixelSize(15)
+            text_height = QFontMetrics(font).boundingRect(
+                0, 0, 440, 10000, Qt.TextWordWrap | Qt.TextWrapAnywhere, dialog.text()).height()
+            preferred_size = preferred_size.expandedTo(QSize(600, max(300, text_height + 190)))
         if isinstance(dialog, _QtInputDialog):
             multiline = dialog.testOption(_QtInputDialog.UsePlainTextEditForTextInput)
             preferred_size = QSize(440, 360 if multiline else 210)
@@ -857,11 +862,15 @@ if _QT:
         header_widget.setFixedHeight(50)
         header_widget.setLayout(header)
         window_layout.addWidget(header_widget)
+        if isinstance(dialog, SettingsDialog):
+            header_widget.hide()  # название и крестик настройки рисуют сами, без полосы сверху
 
         body = QWidget(window)
         body.setObjectName("embeddedDialogBody")
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(12, 8, 12, 12)
+        if isinstance(dialog, SettingsDialog):
+            body_layout.setContentsMargins(8, 0, 8, 0)
         if isinstance(dialog, _QtMessageBox):
             dialog.setStyleSheet(dialog.styleSheet() + """
                 QMessageBox { background: transparent; }
@@ -878,10 +887,14 @@ if _QT:
             """)
             yes_button = dialog.button(_QtMessageBox.Yes)
             no_button = dialog.button(_QtMessageBox.No)
+            deleting = "удал" in f"{dialog.windowTitle()} {dialog.text()}".lower()
             if yes_button:
-                yes_button.setText("Удалить")
+                yes_button.setText("Удалить" if deleting else "Разрешить")
             if no_button:
                 no_button.setText("Отмена")
+            all_button = dialog.button(_QtMessageBox.YesToAll)
+            if all_button:
+                all_button.setText("До конца задачи")
         body_layout.addWidget(dialog)
         window_layout.addWidget(body, 1)
         if fullscreen:
@@ -1559,44 +1572,39 @@ class PluginSettingsDialog(NexusDialog):
         super().__init__(parent)
         self.setWindowTitle(" Плагины Nexus")
         # Широкое, но умеренное по высоте окно (раньше было узким и слишком высоким).
-        self.resize(860, 560)
-        self.setMinimumSize(760, 480)
+        self.resize(700, 780)
+        self.setMinimumSize(500, 620)
         self.plugins = get_plugin_settings({"plugins": current_plugins or {}})
         self.setStyleSheet(_settings_theme_stylesheet(theme, contrast_secondary))
 
         root = QVBoxLayout(self)
-
-        title = QLabel("Подключения Nexus")
-        title.setStyleSheet("font-size: 20px; font-weight: 700;")
-        root.addWidget(title)
-        root.addWidget(QLabel(
-            "Включите нужные интеграции. Токены и пароли используются только локально Nexus."
-        ))
-
-        # Содержимое живёт внутри QScrollArea: при два-колоночной раскладке общая
-        # высота полей может превысить высоту окна — раньше это приводило к тому,
-        # что QVBoxLayout сжимал виджеты ниже их размера и текст обрезался.
-        # Теперь вместо обрезания появится прокрутка, а сами поля всегда
-        # отрисовываются в нормальный размер.
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(10)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        scroll.setAlignment(Qt.AlignHCenter)
         content = QWidget()
-        content.setStyleSheet("background: transparent;")
+        content.setObjectName("settingsContent")
+        content.setMaximumWidth(760)
         scroll.setWidget(content)
         root.addWidget(scroll, 1)
 
-        # Две колонки вместо одной длинной ленты — окно становится шире и заметно ниже.
-        columns = QHBoxLayout(content)
-        columns.setSpacing(24)
-        left_col = QVBoxLayout()
-        right_col = QVBoxLayout()
-        columns.addLayout(left_col, 1)
-        columns.addLayout(right_col, 1)
+        column = QVBoxLayout(content)
+        column.setContentsMargins(14, 12, 14, 16)
+        column.setSpacing(10)
+        intro = QLabel("Включите нужные подключения. Токены и пароли хранятся на этом компьютере.",
+                       objectName="settingsIntro")
+        intro.setWordWrap(True)
+        column.addWidget(intro)
+        left_col = right_col = column
+
+        def section(title):
+            column.addWidget(QLabel(title, objectName="sectionTitle"))
 
         # ---- Левая колонка: GitHub, Email ----
-        self.github_enabled = QCheckBox(" GitHub")
+        section("Разработка")
+        self.github_enabled = QCheckBox("GitHub")
         self.github_enabled.setChecked(self.plugins["github"]["enabled"])
         left_col.addWidget(self.github_enabled)
         left_col.addWidget(QLabel("GitHub Personal Access Token (необязательно для публичного поиска):"))
@@ -1605,7 +1613,8 @@ class PluginSettingsDialog(NexusDialog):
         self.github_token.setPlaceholderText("ghp_... / github_pat_...")
         left_col.addWidget(self.github_token)
 
-        self.email_enabled = QCheckBox(" Email")
+        section("Почта")
+        self.email_enabled = QCheckBox("Email")
         self.email_enabled.setChecked(self.plugins["email"]["enabled"])
         left_col.addWidget(self.email_enabled)
         email_grid = QVBoxLayout()
@@ -1623,10 +1632,10 @@ class PluginSettingsDialog(NexusDialog):
             setattr(self, f"email_{attr.replace('-', '_')}", edit)
             email_grid.addWidget(edit)
         left_col.addLayout(email_grid)
-        left_col.addStretch()
 
         # ---- Правая колонка: Telegram, Word, VS Code, Browser, Excel, PowerPoint ----
-        self.telegram_enabled = QCheckBox(" Telegram")
+        section("Отправка в Telegram")
+        self.telegram_enabled = QCheckBox("Telegram")
         self.telegram_enabled.setChecked(self.plugins["telegram"]["enabled"])
         right_col.addWidget(self.telegram_enabled)
         right_col.addWidget(QLabel("Bot Token:"))
@@ -1638,11 +1647,12 @@ class PluginSettingsDialog(NexusDialog):
         self.telegram_chat = QLineEdit(self.plugins["telegram"].get("chat_id", ""))
         right_col.addWidget(self.telegram_chat)
 
-        self.word_enabled = QCheckBox(" Word (DOCX)")
+        section("Инструменты")
+        self.word_enabled = QCheckBox("Word (DOCX)")
         self.word_enabled.setChecked(self.plugins["word"]["enabled"])
         right_col.addWidget(self.word_enabled)
 
-        self.vscode_enabled = QCheckBox(" VS Code")
+        self.vscode_enabled = QCheckBox("VS Code")
         self.vscode_enabled.setChecked(self.plugins["vscode"]["enabled"])
         right_col.addWidget(self.vscode_enabled)
         right_col.addWidget(QLabel("Команда/путь к Code.exe:"))
@@ -1650,52 +1660,57 @@ class PluginSettingsDialog(NexusDialog):
         right_col.addWidget(self.vscode_executable)
 
         # Остальные встроенные плагины уже используют локальные функции Nexus.
-        self.browser_enabled = QCheckBox(" Browser")
+        self.browser_enabled = QCheckBox("Browser")
         self.browser_enabled.setChecked(self.plugins["browser"]["enabled"])
         right_col.addWidget(self.browser_enabled)
 
-        self.excel_enabled = QCheckBox(" Excel")
+        self.excel_enabled = QCheckBox("Excel")
         self.excel_enabled.setChecked(self.plugins["excel"]["enabled"])
         right_col.addWidget(self.excel_enabled)
 
-        self.powerpoint_enabled = QCheckBox(" PowerPoint")
+        self.powerpoint_enabled = QCheckBox("PowerPoint")
         self.powerpoint_enabled.setChecked(self.plugins["powerpoint"]["enabled"])
         right_col.addWidget(self.powerpoint_enabled)
 
         # Дополнительные локальные плагины: не требуют сторонних аккаунтов.
-        self.git_enabled = QCheckBox(" Git")
+        self.git_enabled = QCheckBox("Git")
         self.git_enabled.setChecked(self.plugins["git"]["enabled"])
         right_col.addWidget(self.git_enabled)
-        self.sqlite_enabled = QCheckBox(" SQLite")
+        self.sqlite_enabled = QCheckBox("SQLite")
         self.sqlite_enabled.setChecked(self.plugins["sqlite"]["enabled"])
         right_col.addWidget(self.sqlite_enabled)
-        self.archives_enabled = QCheckBox(" Archives / ZIP")
+        self.archives_enabled = QCheckBox("Archives / ZIP")
         self.archives_enabled.setChecked(self.plugins["archives"]["enabled"])
         right_col.addWidget(self.archives_enabled)
-        self.markdown_enabled = QCheckBox(" Markdown / README")
+        self.markdown_enabled = QCheckBox("Markdown / README")
         self.markdown_enabled.setChecked(self.plugins["markdown"]["enabled"])
         right_col.addWidget(self.markdown_enabled)
-        self.json_tools_enabled = QCheckBox(" JSON Tools")
+        self.json_tools_enabled = QCheckBox("JSON Tools")
         self.json_tools_enabled.setChecked(self.plugins["json_tools"]["enabled"])
         right_col.addWidget(self.json_tools_enabled)
-        self.calculator_enabled = QCheckBox(" Calculator")
+        self.calculator_enabled = QCheckBox("Calculator")
         self.calculator_enabled.setChecked(self.plugins["calculator"]["enabled"])
         right_col.addWidget(self.calculator_enabled)
-        self.clipboard_enabled = QCheckBox(" Clipboard")
+        self.clipboard_enabled = QCheckBox("Clipboard")
         self.clipboard_enabled.setChecked(self.plugins["clipboard"]["enabled"])
         right_col.addWidget(self.clipboard_enabled)
-        self.http_enabled = QCheckBox(" HTTP (запросы к внешним API)")
+        self.http_enabled = QCheckBox("HTTP (запросы к внешним API)")
         self.http_enabled.setChecked(self.plugins["http"]["enabled"])
         right_col.addWidget(self.http_enabled)
+        section("ИИ в мессенджерах")
+        self.messenger_panel = MessengerPanel()
+        right_col.addWidget(self.messenger_panel)
         right_col.addStretch()
 
         btns = QHBoxLayout()
         btns.addStretch()
+        cancel = QPushButton("Отмена")
+        cancel.clicked.connect(self.reject)
+        btns.addWidget(cancel)
         save = QPushButton("Сохранить")
         save.clicked.connect(self.accept)
         btns.addWidget(save)
         root.addLayout(btns)
-        style_nexus_window(self, theme)
 
     def get_plugins(self):
         return {
@@ -1894,6 +1909,77 @@ class RGBColorDialog(NexusDialog):
 
     def color(self):
         return "#%02x%02x%02x" % tuple(self._rgb)
+
+
+class KeyPoolDialog(NexusDialog):
+    """Ввод нескольких API-ключей: по строке на каждый."""
+
+    def __init__(self, items, parent=None, sheet=""):
+        super().__init__(parent)
+        self.setWindowTitle("API-ключи")
+        self.resize(700, 620)
+        self.setMinimumSize(520, 420)
+        self.setStyleSheet(sheet)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(26, 22, 26, 18)
+        outer.setSpacing(10)
+        intro = QLabel("Ключи используются по очереди: когда у одного кончается лимит, "
+                       "Nexus берёт следующий.", objectName="settingsIntro")
+        intro.setWordWrap(True)
+        outer.addWidget(intro)
+        outer.addWidget(QLabel("Сколько ключей", objectName="sectionTitle"))
+        self.count = QSpinBox()
+        self.count.setRange(0, 100)
+        outer.addWidget(self.count)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        content = QWidget()
+        content.setObjectName("settingsContent")
+        self.rows_layout = QVBoxLayout(content)
+        self.rows_layout.setAlignment(Qt.AlignTop)
+        scroll.setWidget(content)
+        outer.addWidget(scroll, 1)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        for text, action in (("Отмена", self.reject), ("Сохранить", self.accept)):
+            button = QPushButton(text)
+            button.clicked.connect(action)
+            buttons.addWidget(button)
+        outer.addLayout(buttons)
+        self.rows = []
+        self.count.valueChanged.connect(self._resize_rows)
+        self.count.setValue(len(items) or 2)
+        for (_, combo, edit), item in zip(self.rows, items):
+            combo.setCurrentIndex(max(0, combo.findData(item["provider"])))
+            edit.setText(item["key"])
+
+    def _resize_rows(self, count):
+        while len(self.rows) < count:
+            row = QWidget()
+            layout = QHBoxLayout(row)
+            layout.setContentsMargins(0, 0, 0, 0)
+            combo = QComboBox()
+            for provider_id, provider in AI_PROVIDERS.items():
+                combo.addItem(provider.get("label", provider_id), userData=provider_id)
+            edit = QLineEdit()
+            edit.setEchoMode(QLineEdit.Password)
+            edit.setPlaceholderText(f"Ключ №{len(self.rows) + 1}")
+            # Провайдер подставляется по началу ключа, его можно поменять.
+            edit.textEdited.connect(lambda text, c=combo: c.setCurrentIndex(
+                c.findData(detect_provider_by_key(text))
+                if c.findData(detect_provider_by_key(text)) >= 0 else c.currentIndex()))
+            layout.addWidget(combo, 2)
+            layout.addWidget(edit, 3)
+            self.rows_layout.addWidget(row)
+            self.rows.append((row, combo, edit))
+        for index, (row, _, _) in enumerate(self.rows):
+            row.setVisible(index < count)
+
+    def items(self):
+        return [{"provider": combo.currentData(), "key": clean_api_key(edit.text())}
+                for _, combo, edit in self.rows[:self.count.value()]
+                if clean_api_key(edit.text())]
 
 
 class SettingsDialog(NexusDialog):
@@ -2156,6 +2242,16 @@ class SettingsDialog(NexusDialog):
         self.api_key_input.setEchoMode(QLineEdit.Password)
         self.api_key_input.setText(self._keys.get(self._shown_provider, ""))
         layout.addWidget(self.api_key_input)
+        pool_button = QPushButton("Несколько API-ключей…")
+
+        def edit_pool():
+            editor = KeyPoolDialog(load_pool(self._keys), self, self.styleSheet())
+            if editor.exec() == QDialog.Accepted:
+                items = editor.items()
+                self._keys["pool"] = json.dumps(items) if items else ""
+
+        pool_button.clicked.connect(edit_pool)
+        layout.addWidget(pool_button)
 
         self.provider_hint = QLabel("")
         layout.addWidget(self.provider_hint)
@@ -2217,9 +2313,11 @@ class SettingsDialog(NexusDialog):
         layout.addWidget(QLabel("Права действий Nexus:"))
         self.permission_mode_combo = QComboBox()
         for label, mode in (
-            ("Права доступа вручную", "manual"),
-            ("Разрешения без рисков", "safe"),
-            ("Всё разрешено", "allow_all"),
+            ("Спрашивать каждый шаг", "manual"),
+            ("Обычный", "safe"),
+            ("Принимать правки файлов", "accept_edits"),
+            ("Только план", "plan"),
+            ("Полный доступ", "allow_all"),
         ):
             self.permission_mode_combo.addItem(label, userData=mode)
         permission_mode = normalize_permission_mode(current_settings.get("permission_mode", "safe"))
@@ -2231,6 +2329,16 @@ class SettingsDialog(NexusDialog):
         layout.addWidget(self.permission_mode_hint)
         self.permission_mode_combo.currentIndexChanged.connect(self._update_permission_mode_hint)
         self._update_permission_mode_hint()
+
+
+        layout.addWidget(QLabel("Когда включать агентный режим:"))
+        self.agent_when_combo = QComboBox()
+        for label, value in (("Сам, когда нужно", "auto"), ("Всегда", "always"),
+                             ("Только кнопкой вручную", "never")):
+            self.agent_when_combo.addItem(label, userData=value)
+        self.agent_when_combo.setCurrentIndex(max(0, self.agent_when_combo.findData(
+            current_settings.get("agent_when", "auto"))))
+        layout.addWidget(self.agent_when_combo)
 
         privacy_notice = QLabel(
             "История чатов, память и локальные индексы/сессии на Windows шифруются DPAPI в файлах Nexus. "
@@ -2329,7 +2437,7 @@ class SettingsDialog(NexusDialog):
         is_custom = effective == "custom"
         self.base_url_label.setVisible(is_custom)
         self.base_url_input.setVisible(is_custom)
-        self.api_key_input.setPlaceholderText(provider.get("key_hint", "Вставьте API-ключ"))
+        self.api_key_input.setPlaceholderText(provider.get("key_hint", "Вставьте API-ключ") + " · можно несколько через запятую")
         if selected == "auto":
             self.provider_hint.setText(
                 f"Определён провайдер: {provider['label']}" if provider
@@ -2448,6 +2556,9 @@ class SettingsDialog(NexusDialog):
             contrast_secondary=self.contrast_secondary,
         )
         if dialog.exec() == QDialog.Accepted:
+            dialog.messenger_panel.save()
+            window = self.parent()
+            start_bridges(lambda: getattr(window, "settings", {}).get("model"))
             self.plugin_settings = dialog.get_plugins()
 
     def _apply_selected_theme(self, *_):
@@ -2460,8 +2571,10 @@ class SettingsDialog(NexusDialog):
             "manual": "Подтверждать каждый шаг агента, включая действия только для чтения.",
             "safe": "Без запроса выполняются обычные действия; запуск кода, изменения файлов, "
                     "загрузки и другие рискованные операции требуют подтверждения.",
-            "allow_all": "Автоматически принимать запросы на подтверждение. Отдельные запреты "
-                         "безопасности и тихого режима этим не отключаются.",
+            "accept_edits": "Файлы создаются и меняются без вопросов; команды и загрузки — с разрешения.",
+            "plan": "Nexus только читает и составляет план, ничего не меняя.",
+            "allow_all": "Команды, файлы, мышь и клавиатура без вопросов. Перед распознанными "
+                         "командами удаления и выключения всё равно спросит. Esc — остановить.",
         }
         mode = normalize_permission_mode(self.permission_mode_combo.currentData())
         self.permission_mode_hint.setText(descriptions[mode])
@@ -2513,6 +2626,7 @@ class SettingsDialog(NexusDialog):
             "reasoning_effort": self.reasoning_combo.currentData() or "low",
             "permission_mode": normalize_permission_mode(self.permission_mode_combo.currentData()),
             "web_search_enabled": self.web_search_check.isChecked(),
+            "agent_when": self.agent_when_combo.currentData() or "auto",
             "user_name": self.name_input.text().strip(),
             "plugins": self.plugin_settings,
             "quick_launcher_enabled": self.quick_launcher_enabled_check.isChecked(),
@@ -3458,6 +3572,34 @@ class ChatMessageBrowser(QTextBrowser):
         self.setViewportMargins(side, 0, side, 0)
         super().resizeEvent(event)
 
+    def paintEvent(self, event):
+        # QTextDocument не умеет border-radius: фон пузырей рисуем под текстом сами.
+        painter = QPainter(self.viewport())
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(JarvisTheme.BG_FIELD))
+        layout = self.document().documentLayout()
+        offset_x = self.horizontalScrollBar().value()
+        offset_y = self.verticalScrollBar().value()
+        for frame in self.document().rootFrame().childFrames():
+            # Пузырь пользователя — единственная таблица, прижатая вправо.
+            if frame.frameFormat().toTableFormat().alignment() & Qt.AlignRight:
+                # Пузырь строим вокруг самого текста, а не по рамке таблицы с отступами.
+                rect = None
+                block = self.document().findBlock(frame.firstPosition())
+                while block.isValid() and block.position() <= frame.lastPosition():
+                    origin = layout.blockBoundingRect(block).topLeft()
+                    lines = block.layout()
+                    for number in range(lines.lineCount()):
+                        line = lines.lineAt(number).naturalTextRect().translated(origin)
+                        rect = line if rect is None else rect.united(line)
+                    block = block.next()
+                if rect is not None:
+                    rect = rect.translated(-offset_x, -offset_y).adjusted(-14, -8, 8, 8)
+                    painter.drawRoundedRect(rect, 16, 16)
+        painter.end()
+        super().paintEvent(event)
+
     def _update_hover_style(self, action):
         self._hover_action = action
         if action == "copy":
@@ -4077,6 +4219,8 @@ class NexusWindow(QMainWindow, QObject):
 
         self.setAcceptDrops(True)
         QApplication.instance().installEventFilter(self)
+        install_animations()
+        start_bridges(lambda: self.settings.get("model"))
 
         self.system_prompt = self.build_system_prompt()
 
@@ -4354,6 +4498,7 @@ class NexusWindow(QMainWindow, QObject):
         # Закрываем старое соединение, чтобы после смены ключа/настроек
         # не оставался старый HTTP-клиент.
         _close_ai_client()
+        ai_client = _ai_module.ai_client = None
         _UNAVAILABLE_MODELS.clear()  # ключ/проект мог смениться — доступность моделей проверяем заново
 
         config = resolve_ai_config(self.settings)
@@ -4377,6 +4522,24 @@ class NexusWindow(QMainWindow, QObject):
             ai_client = OpenAICompatClient(config["api_key"], config["base_url"], config["provider"])
             ai_provider_id = config["provider"]
             ai_default_model = config["model"]
+            pool = load_pool(self.settings.get("api_keys"))
+            if pool:
+                members = [(ai_client, config["provider"], ai_default_model)]
+                for item in pool[1:]:
+                    other = resolve_ai_config({
+                        "provider": item["provider"], "api_keys": {item["provider"]: item["key"]},
+                        "custom_base_url": self.settings.get("custom_base_url")})
+                    try:
+                        members.append((OpenAICompatClient(
+                            other["api_key"], other["base_url"], other["provider"]),
+                            other["provider"], other["model"]))
+                    except Exception as error:
+                        print("[AI] Ключ из списка пропущен:", type(error).__name__)
+                ai_client = PoolClient(members)
+            # Запросы в чате выполняет ai.py: у него свои глобальные переменные.
+            _ai_module.ai_client = ai_client
+            _ai_module.ai_provider_id = ai_provider_id
+            _ai_module.ai_default_model = ai_default_model
             if DEBUG:
                 print(f"[AI] Клиент инициализирован: {provider['label']}, модель {config['model']}")
         except Exception as e:
@@ -4810,6 +4973,7 @@ class NexusWindow(QMainWindow, QObject):
         ):
             composer_layout.addWidget(button)
         self.image_gen_btn.setToolTip("Создать изображение")
+        self.image_gen_btn.hide()
         self.send_btn.setFlat(True)
         self.composer_frame.setMaximumWidth(900)
         bottom_layout.addStretch(1)
@@ -5515,6 +5679,11 @@ class NexusWindow(QMainWindow, QObject):
         self.chat_display.setVisible(not empty)
 
     def reload_chat_ui(self):
+        # Плавный переход только при смене чата, а не при каждом обновлении.
+        if getattr(self, "_shown_chat", None) != getattr(self, "current_chat", None):
+            self._shown_chat = getattr(self, "current_chat", None)
+            if hasattr(self, "chat_display"):
+                crossfade(self.chat_display)
         self.chat_display.clear()
         self.current_code_blocks = []
         messages = self.chats_display_text.get(self.current_chat, [])
@@ -5574,7 +5743,7 @@ class NexusWindow(QMainWindow, QObject):
                 # не показываем, чтобы интерфейс оставался чистым.
                 formatted_html += f"""
                         <table align="right" cellpadding="8" cellspacing="0" style="margin: 8px 0 14px 0;">
-                            <tr><td bgcolor="{user_bubble_bg}" style="color: {user_bubble_color}; font-size: 14px;">
+                            <tr><td style="color: {user_bubble_color}; font-size: 14px;">
                                 {escape(clean_text).replace(chr(10), "<br>")}
                             </td></tr>
                         </table>
@@ -6792,10 +6961,12 @@ class NexusWindow(QMainWindow, QObject):
         reply = QMessageBox.question(
             self, " Требуется подтверждение",
             description,
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            QMessageBox.Yes | QMessageBox.YesToAll | QMessageBox.No, QMessageBox.No,
         )
         if worker is not None and hasattr(worker, "set_confirmation_result"):
-            worker.set_confirmation_result(reply == QMessageBox.Yes)
+            if reply == QMessageBox.YesToAll:
+                worker.permission_mode = "allow_all"
+            worker.set_confirmation_result(reply in (QMessageBox.Yes, QMessageBox.YesToAll))
 
     def show_memory_info(self):
         parts = []
@@ -7468,7 +7639,25 @@ class NexusWindow(QMainWindow, QObject):
         request_skills = [skill for skill in request_skills if skill]
         skill_requires_tools = any(skill.capability_ids for skill in request_skills)
         desktop_action_request = any(skill.id == "desktop_automation" for skill in request_skills)
-        use_agent_runtime = bool(self.agent_mode_enabled or skill_requires_tools) and not image_to_send
+        # Просьба что-то сделать на компьютере включает агента без переключателей.
+        pc_request = bool(re.match(
+            r"\s*(пожалуйста[, ]+)?(открой|закрой|запусти|установи|удали|переименуй|перемести|"
+            r"скачай|нажми|выключи|включи|найди (файл|папку)|создай папку|выполни команду)",
+            full_user_text.lower()))
+        # «Сделай одно, а потом другое» тоже выполняет агент: обычный чат делает только один шаг.
+        text_lower = full_user_text.lower()
+        pc_request = pc_request or bool(
+            re.search(r"\b(потом|затем|после этого|а после|а также|и ещ[её])\b", text_lower)
+            and re.search(r"\b(открой|закрой|запусти|создай|сделай|напиши|найди|скачай|удали|"
+                          r"перемести|переименуй|сохрани|установи|отправь)", text_lower))
+        agent_when = self.settings.get("agent_when", "auto")
+        if agent_when == "never":
+            pc_request = skill_requires_tools = False
+        elif agent_when == "always":
+            pc_request = True
+        desktop_action_request = desktop_action_request or pc_request
+        use_agent_runtime = bool(
+            self.agent_mode_enabled or skill_requires_tools or pc_request) and not image_to_send
         self._quiet_computer_use_run = bool((self.computer_use_enabled or skill_requires_tools) and not image_to_send)
         self._request_skill_ids = []
         self.voice_btn.setEnabled(False)
@@ -7903,6 +8092,10 @@ if _QT:
 
 
 # Explicit module dependencies for static analysis and direct imports.
+from . import ai as _ai_module
+from .messengers import MessengerPanel, start_bridges
+from .keypool import PoolClient, load_pool
+from .animations import crossfade, install_animations
 from .ai import (
     AIWorker,
     AI_PROVIDERS,
