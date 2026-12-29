@@ -1,7 +1,7 @@
 """Nexus application module."""
 from __future__ import annotations
-from .credentials import env_api_key
-from .config import *
+from ..credentials import env_api_key
+from ..config import *
 
 import copy
 import os
@@ -1994,13 +1994,13 @@ class AgentWorker(QThread):
 
 
 # Explicit module dependencies for static analysis and direct imports.
-from .ai import (
+from ..ai import (
     append_source_references,
     ask_online_ai,
     generate_image_auto,
     get_web_context,
 )
-from .computer_use import (
+from ..computer_use import (
     DANGEROUS_ACTIONS,
     analyze_screenshot_for_agent,
     browser_click_selector,
@@ -2022,7 +2022,7 @@ from .computer_use import (
     run_python_code,
     scan_suspicious_files,
 )
-from .skills import (
+from ..skills import (
     SKILL_RUNTIME,
     create_project_zip,
     create_text_file,
@@ -2040,7 +2040,7 @@ from .skills import (
     smart_file_search,
     summarize_large_document,
 )
-from .storage import (
+from ..storage import (
     ChatDataEncryptionError,
     _decrypt_local_json,
     _encrypt_local_json,
