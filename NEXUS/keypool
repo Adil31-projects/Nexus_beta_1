@@ -1,0 +1,45 @@
+"""Несколько API-ключей разных провайдеров: окно и переключение при лимите."""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+
+def load_pool(api_keys) -> list[dict]:
+    """Список {provider, key}; хранится строкой JSON вместе с остальными ключами."""
+    try:
+        items = json.loads((api_keys or {}).get("pool") or "[]")
+        return [i for i in items if i.get("provider") and i.get("key")]
+    except (ValueError, AttributeError, TypeError):
+        return []
+
+
+class PoolClient:
+    """Ведёт себя как один ИИ-клиент, но при 401/402/429 берёт следующий ключ."""
+
+    def __init__(self, members):
+        self.members, self.index = members, 0  # [(клиент, провайдер, модель)]
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **params):
+        for attempt in range(len(self.members)):
+            client, provider, model = self.members[self.index]
+            request = dict(params)
+            if provider != self.members[0][1]:
+                # Чужому провайдеру не подходят имя модели и особые параметры первого.
+                request["model"] = model
+                request.pop("reasoning_effort", None)
+            try:
+                return client.chat.completions.create(**request)
+            except Exception as error:
+                if (getattr(error, "status_code", None) not in (401, 402, 429)
+                        or attempt + 1 >= len(self.members)):
+                    raise
+                self.index = (self.index + 1) % len(self.members)
+                print(f"[AI] Ключ не сработал ({error.status_code}), беру ключ №{self.index + 1}")
+
+    def close(self):
+        for client, _, _ in self.members:
+            close = getattr(client, "close", None)
+            if close:
+                close()
