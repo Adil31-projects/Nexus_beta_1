@@ -6,7 +6,7 @@
 """
 from PySide6.QtCore import Qt, QEvent, QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGraphicsOpacityEffect, QScrollArea, QTabWidget, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMenu, QPushButton, QVBoxLayout, QWidget)
 
 
@@ -47,10 +47,11 @@ def install(ui):
                 side.insertWidget(3 + offset, item.widget())
         self.new_chat_btn.setText("✎   Новый чат")
         for i, (text, cb) in enumerate((("▥   Библиотека", lambda: show_library(self)),
+                                        ("✐   Нарисовать", lambda: self.handle_image_gen()),
                                         ("＠   Плагины", lambda: show_plugins(self))), 1):
             side.insertWidget(side.indexOf(self.new_chat_btn) + i, nav_button(text, cb))
         self.more_btn = nav_button("⁘   Ещё", self.handle_menu)
-        side.insertWidget(side.indexOf(self.new_chat_btn) + 3, self.more_btn)
+        side.insertWidget(side.indexOf(self.new_chat_btn) + 4, self.more_btn)
         for label in self.sidebar_widget.findChildren(QLabel):
             if label.text() == "Чаты":
                 label.setText("Недавние")
@@ -257,6 +258,81 @@ def install(ui):
         self.computer_check = QCheckBox("Computer Use (тихий режим агента)")
         self.computer_check.setChecked(bool(current.get("computer_use")))
         self._content_layout.addWidget(self.computer_check)
+        split_into_tabs(self)
+
+    def split_into_tabs(dialog):
+        """Раскладывает настройки по вкладкам; граница раздела — его заголовок."""
+        where = {"Кружок быстрого доступа": "Вид", "Оформление": "Вид", "Голос": "Голос",
+                 "ИИ-провайдер и модель": "ИИ", "Доступ и приватность": "Доступ",
+                 "Профиль": "Профиль"}
+        tabs, pages = QTabWidget(), {}
+        for name in ("ИИ", "Доступ", "Вид", "Голос", "Профиль"):
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            page = QWidget(objectName="settingsContent")
+            layout = pages[name] = QVBoxLayout(page)
+            layout.setContentsMargins(14, 14, 14, 16)
+            layout.setSpacing(10)
+            layout.setAlignment(Qt.AlignTop)
+            scroll.setWidget(page)
+            tabs.addTab(scroll, name)
+        source, current = dialog._content_layout, "ИИ"
+        while source.count():
+            item = source.takeAt(0)
+            widget = item.widget()
+            if widget is dialog.computer_check:
+                current = "Доступ"
+            elif isinstance(widget, QLabel) and widget.objectName() == "sectionTitle":
+                current = where.get(widget.text(), current)
+            if widget:
+                pages[current].addWidget(widget)
+            elif item.layout():
+                item.layout().setParent(None)
+                pages[current].addLayout(item.layout())
+        tabs.setStyleSheet(
+            "QTabWidget::pane { border: none; }"
+            "QTabBar::tab { background: transparent; border: none; border-radius: 8px;"
+            " padding: 8px 18px; margin: 0 4px 6px 0; }"
+            "QTabBar::tab:selected { background: rgba(128,128,128,0.28); font-weight: 600; }"
+            "QTabBar::tab:hover { background: rgba(128,128,128,0.16); }")
+        outer = dialog.layout()
+        old_scroll = outer.itemAt(0).widget()
+        # Узкая колонка по центру даже в широком окне.
+        tabs.setMaximumWidth(680)
+        row = QWidget()
+        row_layout = QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        # Боковые поля равной ширины: слева название, справа крестик и «Сохранить».
+        sides = []
+        for stretch_index in range(2):
+            side = QWidget()
+            side.setMinimumWidth(170)
+            sides.append((side, QVBoxLayout(side)))
+        title = QLabel("Настройки Nexus")
+        title.setStyleSheet("font-size: 17px; font-weight: 600;")
+        sides[0][1].addWidget(title, 0, Qt.AlignTop | Qt.AlignLeft)
+        close = QPushButton("×")
+        close.setStyleSheet("background: transparent; border: none; font-size: 22px; padding: 0 8px;")
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        sides[1][1].addWidget(close, 0, Qt.AlignRight)
+        sides[1][1].addStretch()
+        buttons = outer.itemAt(outer.count() - 1).layout()
+        save = next((buttons.itemAt(i).widget() for i in range(buttons.count())
+                     if isinstance(buttons.itemAt(i).widget(), QPushButton)), None) if buttons else None
+        if save:
+            sides[1][1].addWidget(save, 0, Qt.AlignLeft)
+            sides[1][1].addSpacing(24)
+            outer.removeItem(buttons)
+        row_layout.addWidget(sides[0][0], 1)
+        row_layout.addWidget(tabs, 100)
+        row_layout.addWidget(sides[1][0], 1)
+        outer.replaceWidget(old_scroll, row)
+        outer.setContentsMargins(8, 4, 8, 4)
+        old_scroll.hide()
+        old_scroll.deleteLater()
 
     def settings_get(self):
         return {**s_get(self), "computer_use": self.computer_check.isChecked()}
@@ -423,6 +499,9 @@ def make_icon(name, color):
         box(4, 4, 4, 16, 1)
         box(10, 4, 4, 16, 1)
         line(16, 5, 20, 19)
+    elif name == "draw":
+        line(4, 20, 5, 15, 16, 4, 20, 8, 9, 19, 4, 20)
+        line(13.5, 6.5, 17.5, 10.5)
     elif name == "plugins":
         p.drawEllipse(QPointF(12, 12), 3.5, 3.5)
         p.drawArc(QRectF(3.5, 3.5, 17, 17), -40 * 16, 320 * 16)
@@ -542,6 +621,7 @@ def polish(ui):
         old["__init__"](self)
         self._icons, self._toggles = [], {}
         names = {"Новый чат": "new", "Библиотека": "library", "Плагины": "plugins",
+                 "Нарисовать": "draw",
                  "Ещё": "more", "⌕": "search"}
         for button in self.sidebar_widget.findChildren(QPushButton):
             for label, name in names.items():
