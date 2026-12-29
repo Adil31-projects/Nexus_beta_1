@@ -2,6 +2,8 @@
 from __future__ import annotations
 from .config import *
 from .config import _UNAVAILABLE_MODELS
+from .credentials import ENV_KEYS, env_api_key
+from .keypool import load_pool
 
 def _create_secure_http_client() -> httpx.Client:
     """Создаёт HTTP-клиент с обязательным TLS и проверкой сертификата."""
@@ -156,7 +158,10 @@ def detect_provider_by_key(api_key):
 def mask_secrets(text, api_key="") -> str:
     """Скрывает API-ключи в тексте ошибок, чтобы они не попадали в чат и логи."""
     text = str(text)
-    key = clean_api_key(api_key)
+    for part in re.split(r"[,;\n]", str(api_key or ""))[1:]:
+        if len(clean_api_key(part)) >= 6:
+            text = text.replace(clean_api_key(part), "***")
+    key = clean_api_key(re.split(r"[,;\n]", str(api_key or ""))[0])
     if len(key) >= 6:
         text = text.replace(key, "***")
     return _SECRET_PATTERN.sub(lambda m: m.group(1) + "***", text)
@@ -166,8 +171,17 @@ def resolve_ai_config(settings: dict) -> dict:
     """Из настроек Nexus собирает рабочую конфигурацию: провайдер, ключ, адрес API, модель."""
     selected = (settings.get("provider") or "auto")
     keys = settings.get("api_keys") or {}
+    pool = load_pool(keys)
+    if pool:  # первый ключ из списка задаёт провайдера
+        first = pool[0]["provider"]
+        model = settings.get("model") if selected == first else ""
+        selected, keys = first, {**keys, first: pool[0]["key"]}
+        settings = {**settings, "model": model}
     api_key = clean_api_key(keys.get(selected, ""))
     provider_id = detect_provider_by_key(api_key) if selected == "auto" else selected
+    if selected == "auto" and not api_key:
+        provider_id = next((p for p in ENV_KEYS if p in AI_PROVIDERS and env_api_key(p)), None)
+    api_key = api_key or clean_api_key(env_api_key(provider_id))
     provider = AI_PROVIDERS.get(provider_id or "")
     if not provider:
         return {"provider": None, "api_key": api_key, "base_url": "", "model": ""}
@@ -211,7 +225,9 @@ class OpenAICompatClient:
 
     def __init__(self, api_key, base_url, provider_id="custom", timeout=60.0):
         provider = AI_PROVIDERS.get(provider_id, {})
-        self.api_key = clean_api_key(api_key)
+        # Несколько ключей через запятую: при исчерпании лимита берётся следующий.
+        self.api_keys = [k for k in (clean_api_key(p) for p in re.split(r"[,;\n]", str(api_key or ""))) if k]
+        self.api_key = self.api_keys[0] if self.api_keys else ""
         self.base_url = str(base_url or "").strip().rstrip("/")
         self.provider_id = provider_id
         self._token_param = provider.get("token_param", "max_tokens")
@@ -257,6 +273,18 @@ class OpenAICompatClient:
         return str(detail)[:600]
 
     def _request(self, method, path, payload=None, timeout=None):
+        """Запрос с переходом на следующий ключ при 401, 402 и 429."""
+        for attempt in range(max(1, len(self.api_keys))):
+            try:
+                return self._request_once(method, path, payload, timeout)
+            except AIAPIError as error:
+                if error.status_code not in (401, 402, 429) or attempt + 1 >= len(self.api_keys):
+                    raise
+                index = (self.api_keys.index(self.api_key) + 1) % len(self.api_keys)
+                self.api_key = self.api_keys[index]
+                print(f"[AI] Ключ не сработал ({error.status_code}), беру ключ №{index + 1}")
+
+    def _request_once(self, method, path, payload=None, timeout=None):
         url = f"{self.base_url}{path}"
         options = {"headers": self._headers()}
         if payload is not None:
@@ -1779,6 +1807,22 @@ def detect_response_emotion(text: str) -> str:
     return "neutral"
 
 
+FILE_COMMAND_MARKERS = (
+    "PRESENTATION_CREATE:", "PRESENTATION_APPEND:", "DOCUMENT_CREATE:", "SPREADSHEET_CREATE:",
+    "SPREADSHEET_APPEND:", "MUSIC_CREATE:", "PROJECT_CREATE:", "CODE_CREATE:", "FILE_CREATE:",
+)
+
+
+def is_plain_question(text: str) -> bool:
+    """Вопрос за информацией («что такое X») без просьбы что-то сделать."""
+    text = str(text or "").strip().lower()
+    asks = re.match(r"(а |и )?(что (такое|значит|означает)|кто (такой|такая|такие)|"
+                    r"почему|зачем|когда |где находится|расскажи |объясни )", text)
+    wants_file = re.search(r"сделай|создай|сгенерируй|составь|подготовь|добавь|презентац|"
+                           r"документ|таблиц|файл|проект|слайд", text)
+    return bool(asks and not wants_file)
+
+
 class AIWorker(QThread):
     finished_response = Signal(str, bool)
     confirmation_needed = Signal(str)
@@ -2008,6 +2052,16 @@ class AIWorker(QThread):
             # Команда считается командой только если маркер находится в начале ответа.
             # Иначе текст вроде «пример OPEN: ...» мог случайно запустить действие.
             command_answer = answer.lstrip()
+            # Обычный вопрос не должен создавать файлы из-за прошлой просьбы в истории.
+            question = self.user_input.split("[ЗАДАЧА ПОЛЬЗОВАТЕЛЯ]")[-1]
+            if is_plain_question(question) and command_answer.startswith(FILE_COMMAND_MARKERS):
+                answer = ask_online_ai(
+                    "Ответь на вопрос обычным текстом. Не создавай файлы и не пиши команды: "
+                    + question.strip(),
+                    [], preferred_model=self.preferred_model, temperature=self.temperature,
+                )
+                self._emit_reply(answer, True)
+                return
             if any(command_answer.startswith(marker) for marker in SYSTEM_COMMAND_MARKERS):
                 self._handle_system_commands(command_answer)
             else:
@@ -2033,7 +2087,12 @@ class AIWorker(QThread):
             "CODE_CREATE:", "DOWNLOAD:", "PROJECT_RUN:",
         )
         operation = next((marker for marker in confirmation_markers if answer.startswith(marker)), None)
-        if operation:
+        if operation and self.permission_mode == "plan":
+            self._emit_reply("Режим плана: ничего не создаю и не запускаю.\n\n" + answer, True)
+            return
+        edit_allowed = (self.permission_mode == "accept_edits"
+                        and operation not in (None, "DOWNLOAD:", "PROJECT_RUN:"))
+        if operation and not edit_allowed:
             allowed = self.request_confirmation(
                 f"Команда {operation[:-1]} изменит файлы или запустит действие.\n\n"
                 f"{answer[len(operation):].strip()[:500]}\n\nРазрешить?"
