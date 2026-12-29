@@ -1,6 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
-from .config import *
+from ..config import *
 
 import os
 import re
@@ -3446,21 +3446,21 @@ def create_music_track(path: str, description: str):
 
 
 # Explicit module dependencies for static analysis and direct imports.
-from .ai import (
+from ..ai import (
     _create_secure_http_client,
     ask_online_ai,
     strip_reasoning_leak,
 )
-from .computer_use import (
+from ..computer_use import (
     open_local_path,
 )
-from .memory import (
+from ..memory import (
     _cosine_similarity,
     _embed_text,
     _load_file_embeddings,
     _save_file_embeddings,
 )
-from .storage import (
+from ..storage import (
     persist_custom_skill_registry,
     plugin_auth_blocked,
 )
