@@ -1,6 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
-from .config import *
+from ..config import *
 
 _SENSITIVE_SETTING_KEYS = ("api_keys",)
 _SENSITIVE_PLUGIN_FIELDS = {
@@ -434,10 +434,10 @@ def persist_custom_skill_registry(registry):
 
 
 # Explicit module dependencies for static analysis and direct imports.
-from .memory import (
+from ..memory import (
     normalize_memory_store,
 )
-from .skills import (
+from ..skills import (
     default_plugin_settings,
     get_plugin_settings,
 )
