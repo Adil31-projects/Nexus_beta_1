@@ -1,7 +1,7 @@
 """Nexus application module."""
 from __future__ import annotations
-from .config import *
-from .config import (
+from ..config import *
+from ..config import (
     _UNAVAILABLE_MODELS,
     _decode_file_attachment_path,
     _encode_file_attachment_path,
@@ -8092,11 +8092,11 @@ if _QT:
 
 
 # Explicit module dependencies for static analysis and direct imports.
-from . import ai as _ai_module
-from .messengers import MessengerPanel, start_bridges
-from .keypool import PoolClient, load_pool
-from .animations import crossfade, install_animations
-from .ai import (
+from .. import ai as _ai_module
+from ..messengers import MessengerPanel, start_bridges
+from ..keypool import PoolClient, load_pool
+from ..animations import crossfade, install_animations
+from ..ai import (
     AIWorker,
     AI_PROVIDERS,
     ImageGenWorker,
@@ -8115,19 +8115,19 @@ from .ai import (
     render_chat_markdown,
     resolve_ai_config,
 )
-from .computer_use import (
+from ..computer_use import (
     open_local_path,
     play_sound,
     schedule_power_action,
 )
-from .core import (
+from ..core import (
     AgentWorker,
     AutoDebugWorker,
     NexusAgentWorker,
     PythonDebugWorker,
     normalize_permission_mode,
 )
-from .memory import (
+from ..memory import (
     MEMORY_CATEGORIES,
     format_chat_search_results,
     memory_as_prompt_lines,
@@ -8137,7 +8137,7 @@ from .memory import (
     normalize_memory_store,
     semantic_chat_search,
 )
-from .skills import (
+from ..skills import (
     ActiveSkillManager,
     SKILLS,
     Skill,
@@ -8147,14 +8147,14 @@ from .skills import (
     read_file_content_full,
     suggest_skills,
 )
-from .storage import (
+from ..storage import (
     EXTERNAL_PLUGINS_DIR,
     list_plugin_catalog,
     load_app_data,
     persist_custom_skill_registry,
     save_app_data,
 )
-from .voice import (
+from ..voice import (
     ContinuousVoiceWorker,
     ScreenWatchWorker,
     SpeechWorker,
@@ -8165,5 +8165,5 @@ from .voice import (
     find_vosk_model,
     normalize_tts_text,
 )
-from .ui_mods import install
+from ..ui_mods import install
 install(globals())

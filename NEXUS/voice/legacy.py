@@ -1,6 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
-from .config import *
+from ..config import *
 
 """
 nexus_wake.py — Быстрый офлайн wake-word детектор на Vosk.
@@ -920,6 +920,6 @@ class ContinuousVoiceWorker(QThread):
 
 
 # Explicit module dependencies for static analysis and direct imports.
-from .ai import (
+from ..ai import (
     ask_online_ai,
 )
