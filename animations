@@ -1,0 +1,127 @@
+"""Плавные анимации Nexus: окна и меню, прокрутка, волна на кнопках, смена чата."""
+from __future__ import annotations
+
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation,
+                            Qt, QVariantAnimation)
+from PySide6.QtGui import QColor, QPainter, QPainterPath
+from PySide6.QtWidgets import (QAbstractButton, QAbstractScrollArea, QApplication, QDialog,
+                               QGraphicsOpacityEffect, QLabel, QMenu, QWidget)
+
+
+class _Ripple(QWidget):
+    """Расходящийся круг от точки нажатия."""
+
+    def __init__(self, button, pos):
+        super().__init__(button)
+        self.pos_, self.t = pos, 0.0
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setGeometry(button.rect())
+        anim = QVariantAnimation(self)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setDuration(450)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+        anim.valueChanged.connect(self._step)
+        anim.finished.connect(self.deleteLater)
+        self.show()
+        anim.start()
+
+    def _step(self, value):
+        self.t = float(value)
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        clip = QPainterPath()
+        clip.addRoundedRect(self.rect(), 8, 8)
+        painter.setClipPath(clip)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(150, 150, 150, int(80 * (1 - self.t))))
+        radius = int(max(self.width(), self.height()) * 1.2 * self.t)
+        painter.drawEllipse(self.pos_, radius, radius)
+
+
+def fade_in(widget, ms=200):
+    """Плавное появление дочернего виджета."""
+    effect = QGraphicsOpacityEffect(widget)
+    widget.setGraphicsEffect(effect)
+    anim = QPropertyAnimation(effect, b"opacity", widget)
+    anim.setDuration(ms)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.setEasingCurve(QEasingCurve.OutCubic)
+    # Эффект убираем после анимации: он замедляет отрисовку.
+    anim.finished.connect(lambda: widget.setGraphicsEffect(None))
+    anim.start(QPropertyAnimation.DeleteWhenStopped)
+
+
+def crossfade(widget, ms=240):
+    """Снимок старого содержимого плавно растворяется поверх нового."""
+    if not widget.isVisible():
+        return
+    cover = QLabel(widget)
+    cover.setAttribute(Qt.WA_TransparentForMouseEvents)
+    cover.setPixmap(widget.grab())
+    cover.setGeometry(widget.rect())
+    effect = QGraphicsOpacityEffect(cover)
+    cover.setGraphicsEffect(effect)
+    cover.show()
+    anim = QPropertyAnimation(effect, b"opacity", cover)
+    anim.setDuration(ms)
+    anim.setStartValue(1.0)
+    anim.setEndValue(0.0)
+    anim.finished.connect(cover.deleteLater)
+    anim.start()
+
+
+class _Animator(QObject):
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind == QEvent.Show and isinstance(obj, (QMenu, QDialog)) and obj.isWindow():
+            anim = QPropertyAnimation(obj, b"windowOpacity", obj)
+            anim.setDuration(160)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.start(QPropertyAnimation.DeleteWhenStopped)
+        elif kind == QEvent.Show and isinstance(obj, QWidget) and obj.objectName() == "embeddedDialogPage":
+            fade_in(obj)
+        elif (kind == QEvent.MouseButtonPress and isinstance(obj, QAbstractButton)
+              and obj.isEnabled() and event.button() == Qt.LeftButton):
+            _Ripple(obj, event.position().toPoint())
+        elif kind == QEvent.Wheel and self._smooth_scroll(obj, event):
+            return True
+        return False
+
+    def _smooth_scroll(self, obj, event):
+        area = obj.parent()
+        if not isinstance(area, QAbstractScrollArea) or obj is not area.viewport():
+            return False
+        # Тачпад (pixelDelta) и Ctrl+колесо оставляем как есть.
+        if not event.pixelDelta().isNull() or event.modifiers() != Qt.NoModifier:
+            return False
+        bar = area.verticalScrollBar()
+        delta = event.angleDelta().y()
+        if not delta or bar.maximum() == bar.minimum():
+            return False
+        anim = getattr(bar, "_smooth", None)
+        if anim is None:
+            anim = bar._smooth = QPropertyAnimation(bar, b"value", bar)
+            anim.setDuration(260)
+            anim.setEasingCurve(QEasingCurve.OutCubic)
+        running = anim.state() == QPropertyAnimation.Running
+        start = anim.endValue() if running else bar.value()
+        step = max(60, min(bar.pageStep() // 4, 140))
+        target = max(bar.minimum(), min(bar.maximum(), int(start - delta / 120 * step)))
+        anim.stop()
+        anim.setStartValue(bar.value())
+        anim.setEndValue(target)
+        anim.start()
+        return True
+
+
+def install_animations(app=None):
+    app = app or QApplication.instance()
+    if app is not None and not hasattr(app, "_nexus_animator"):
+        app._nexus_animator = _Animator(app)
+        app.installEventFilter(app._nexus_animator)
