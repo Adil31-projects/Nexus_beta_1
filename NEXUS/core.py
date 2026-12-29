@@ -1,5 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
+from .credentials import env_api_key
 from .config import *
 
 import copy
@@ -44,7 +45,23 @@ CONFIRMATION_ACTIONS = frozenset({
     "PROJECT_RUN",
 })
 
-PERMISSION_MODES = frozenset({"manual", "safe", "allow_all"})
+PERMISSION_MODES = frozenset({"manual", "safe", "accept_edits", "plan", "allow_all"})
+EDIT_ACTIONS = frozenset({"FILE_CREATE", "FILE_WRITE", "FILE_RENAME", "FILE_MOVE"})
+READ_ONLY_ACTIONS = frozenset({
+    "SEARCH", "SCREENSHOT", "WINDOW_LIST", "FILE_SEARCH", "FILE_READ", "PAGE_SUMMARY",
+    "WAIT", "EXCEL_ANALYZE", "EXCEL_MAX", "EXCEL_MIN", "SECURITY_SCAN",
+})
+# Необратимые команды: спрашиваем даже в режиме полного доступа.
+_DESTRUCTIVE = re.compile(
+    r"rm\s+-\w*[rf]|remove-item\b.*-(recurse|force)|\b(del|erase|rd|rmdir)\s+/[sq]|rmtree|"
+    r"format(-volume)?\s+[a-z]:|diskpart|reg\s+delete|shutdown|stop-computer|restart-computer|"
+    r"clear-disk|mkfs|cipher\s+/w",
+    re.IGNORECASE,
+)
+
+
+def is_destructive(action_type: str, param: str) -> bool:
+    return action_type.upper() in {"BASH_RUN", "PYTHON_RUN"} and bool(_DESTRUCTIVE.search(param))
 
 
 def normalize_permission_mode(mode) -> str:
@@ -56,6 +73,8 @@ def permission_requires_confirmation(mode: str, action_type: str) -> bool:
     if mode == "manual":
         return True
     if mode == "allow_all":
+        return False
+    if mode == "accept_edits" and action_type.upper() in EDIT_ACTIONS:
         return False
     return action_type.upper() in CONFIRMATION_ACTIONS
 
@@ -248,41 +267,27 @@ class ActionExecutor:
                     pass
 
     def _do_bash(self, param: str) -> str:
-        """Выполняет разрешённую команду напрямую, без OS-зависимого shell=True."""
-        SAFE = {"dir", "ls", "echo", "ping", "ipconfig", "where", "which",
-                "python", "pip", "git", "blender", "godot", "node"}
-        try:
-            parts = shlex.split(param.strip())
-        except ValueError as e:
-            return f"Ошибка разбора команды: {e}"
-        if not parts:
+        """Любая команда терминала (PowerShell в Windows). Разрешение проверяется до вызова."""
+        command = param.strip()
+        if not command:
             return "Команда не указана."
-        base = parts[0].lower()
-        if base.endswith(".exe"):
-            base = base[:-4]
-        if base not in SAFE:
-            return f"Команда '{base}' запрещена агентом. Используй PYTHON_RUN для скриптов."
+        if platform.system() == "Windows":
+            args = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command]
+        else:
+            args = ["/bin/sh", "-c", command]
         try:
-            system = platform.system()
-            aliases = {
-                "dir": {"Darwin": "ls", "Linux": "ls"},
-                "ipconfig": {"Darwin": "ifconfig", "Linux": "ip"},
-                "where": {"Darwin": "which", "Linux": "which"},
-            }
-            executable = aliases.get(base, {}).get(system, parts[0])
-            args = parts[1:]
-            if system == "Windows" and base in ("dir", "echo"):
-                executable = "cmd"
-                args = ["/c", base, *args]
-            if base == "ipconfig" and system == "Linux" and not args:
-                args = ["address"]
             result = subprocess.run(
-                [executable, *args], shell=False, capture_output=True, text=True,
-                timeout=30, encoding="utf-8", errors="replace",
+                args, capture_output=True, text=True, timeout=120,
+                encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                cwd=os.path.expanduser("~"),
             )
-            return (result.stdout or result.stderr or "(нет вывода)").strip()[:2000]
+        except subprocess.TimeoutExpired:
+            return "Превышено время выполнения (120 сек)"
         except Exception as e:
             return f"Ошибка: {e}"
+        output = (result.stdout + "\n" + result.stderr).strip() or "(нет вывода)"
+        return f"код {result.returncode}\n{output[-4000:]}"
 
     # ── Экран ──────────────────────────────────────────
 
@@ -644,7 +649,7 @@ class ActionExecutor:
             image_provider = "fal" if keys.get("fal") and not keys.get("openai") else "openai"
         image_config = dict(settings)
         image_config["provider_id"] = image_provider
-        image_config["api_key"] = settings.get("image_api_key") or settings.get("api_key") or keys.get(image_provider) or keys.get("openai") or keys.get("fal") or ""
+        image_config["api_key"] = settings.get("image_api_key") or settings.get("api_key") or keys.get(image_provider) or keys.get("openai") or keys.get("fal") or env_api_key(image_provider)
         image_config["base_url"] = settings.get("image_base_url") or settings.get("base_url") or "https://api.openai.com/v1"
         if not image_config["api_key"]:
             return "Для генерации изображения сначала настрой API-ключ в Nexus."
@@ -843,8 +848,8 @@ if _QT:
 
         # ── Подтверждение ───────────────────────────────
 
-        def _request_confirmation(self, description: str) -> bool:
-            if self.permission_mode == "allow_all" or self._manual_action_confirmed:
+        def _request_confirmation(self, description: str, force: bool = False) -> bool:
+            if not force and (self.permission_mode == "allow_all" or self._manual_action_confirmed):
                 return True
             self._confirm_result = False
             self._confirm_event.clear()
@@ -882,6 +887,9 @@ if _QT:
             if not has_system:
                 working_history.append({"role": "system", "content": "Ты — Nexus AI."})
 
+            agent_instruction += (
+                "\nЕсли в задаче несколько действий («сначала…, потом…»), выполни их все по порядку, "
+                "по одному ACTION за ответ. DONE пиши только когда выполнены все части.")
             working_history.append({"role": "system", "content": agent_instruction})
 
             # Диалог (без system)
@@ -969,6 +977,13 @@ if _QT:
                 answer = answer.strip()
 
                 # ── Парсим ответ ────────────────────────
+                # Модель может добавить вступление или несколько команд сразу:
+                # берём первую, остальные она повторит на следующих шагах.
+                first = re.search(r"^[ \t*`]*(ACTION|DONE):", answer, re.MULTILINE)
+                if first:
+                    answer = answer[first.start(1):]
+                    if first.group(1) == "ACTION":
+                        answer = re.split(r"\n[ \t*`]*(?=(?:ACTION|DONE):)", answer)[0].rstrip("`* \n")
                 done_m = re.match(r"^DONE:\s*(.*)", answer, re.DOTALL)
                 action_m = re.match(r"^ACTION:\s*([A-Z_]+):\s*(.*)", answer, re.DOTALL)
 
@@ -1028,9 +1043,16 @@ if _QT:
                         f"Доступные действия: {', '.join(self._executor.registered_actions())}"
                     )
                     task_state.errors.append(result_text)
-                elif permission_requires_confirmation(self.permission_mode, action_type):
+                elif self.permission_mode == "plan" and action_type not in READ_ONLY_ACTIONS:
+                    result_text = (
+                        "Режим плана: ничего не меняй и не запускай. "
+                        "Ответь пользователю пошаговым планом."
+                    )
+                elif (is_destructive(action_type, action_param)
+                      or permission_requires_confirmation(self.permission_mode, action_type)):
                     allowed = self._request_confirmation(
-                        describe_action_for_confirmation(action_type, action_param)
+                        describe_action_for_confirmation(action_type, action_param),
+                        force=is_destructive(action_type, action_param),
                     )
                     self._manual_action_confirmed = (
                         allowed and self.permission_mode == "manual"
@@ -1107,7 +1129,7 @@ if _QT:
 ACTION: SEARCH: <запрос>
 ACTION: PYTHON_RUN: <код (\\n для переносов)>
 ACTION: IMAGE_GENERATE: <описание изображения>
-ACTION: BASH_RUN: <команда>
+ACTION: BASH_RUN: <любая команда в одну строку; в Windows это PowerShell>
 ACTION: SECURITY_SCAN: <существующая папка для локальной проверки>
 ACTION: SCREENSHOT: <focus_hint>
 ACTION: CLICK: x y
