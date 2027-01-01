@@ -100,8 +100,20 @@ def install(ui):
 
     def refresh_projects(self):
         self.projects_list.clear()
-        for project, data in sorted(self.projects.items()):
-            head = QListWidgetItem(f"📁  {project}")
+        show_old = getattr(self, "_show_old_projects", False)
+        archived = sum(bool(d.get("archived")) for d in self.projects.values())
+        ordered = sorted(self.projects.items(),
+                         key=lambda p: (bool(p[1].get("archived")), not p[1].get("pinned"), p[0].lower()))
+        divider = False
+        for project, data in ordered + ([] if show_old or not archived else [(None, None)]):
+            if archived and not divider and (project is None or data.get("archived")):
+                self.projects_list.addItem(QListWidgetItem(f"{'▾' if show_old else '▸'} Архив ({archived})"))
+                divider = True
+            if project is None or (data.get("archived") and not show_old):
+                if not divider:
+                    continue
+                break
+            head = QListWidgetItem(("📌 " if data.get("pinned") else "") + project)
             head.setData(Qt.UserRole, project)
             self.projects_list.addItem(head)
             for chat in data.get("chats", []):
@@ -115,6 +127,10 @@ def install(ui):
         self.projects_empty.setVisible(not self.projects)
 
     def project_clicked(self, item):
+        if not item.data(Qt.UserRole):
+            self._show_old_projects = not getattr(self, "_show_old_projects", False)
+            self._refresh_projects_list()
+            return
         self.current_project = item.data(Qt.UserRole)
         chat = item.data(Qt.UserRole + 1)
         if chat:
@@ -123,18 +139,64 @@ def install(ui):
 
     def project_menu(self, pos):
         item = self.projects_list.itemAt(pos)
-        if not item:
+        if not item or not item.data(Qt.UserRole):
             return
         name, chat = item.data(Qt.UserRole), item.data(Qt.UserRole + 1)
-        chats = self.projects[name].setdefault("chats", [])
+        data = self.projects[name]
+        chats = data.setdefault("chats", [])
         menu = QMenu(self)
-        add = menu.addAction("Убрать из проекта" if chat else "Добавить текущий чат")
-        if menu.exec(self.projects_list.mapToGlobal(pos)) != add:
-            return
         if chat:
+            actions = {"download_chat": "Скачать чат (.txt)", "remove": "Убрать из проекта"}
+        else:
+            actions = {"add": "Добавить текущий чат", "share": "Поделиться (копировать текст)",
+                       "download": "Скачать (.txt)", "rename": "Переименовать",
+                       "pin": "Открепить" if data.get("pinned") else "Закрепить",
+                       "archive": "Разархивировать" if data.get("archived") else "Архивировать",
+                       "delete": "Удалить проект"}
+        keys = {menu.addAction(label): key for key, label in actions.items()}
+        action = keys.get(menu.exec(self.projects_list.mapToGlobal(pos)))
+        if not action:
+            return
+
+        def project_text():
+            parts = [self.chat_as_text(c) for c in chats if c in self.chats_history]
+            return f"Проект: {name}\n\n" + "\n\n".join(parts)
+
+        if action == "download_chat":
+            self.download_text(chat, self.chat_as_text(chat))
+            return
+        if action == "share":
+            ui["QApplication"].clipboard().setText(project_text())
+            ui["QMessageBox"].information(self, "Поделиться", "Текст проекта скопирован. Вставьте его куда нужно.")
+            return
+        if action == "download":
+            self.download_text(name, project_text())
+            return
+        if action == "remove":
             chats.remove(chat)
-        elif self.current_chat not in chats:
-            chats.append(self.current_chat)
+        elif action == "add":
+            if self.current_chat not in chats:
+                chats.append(self.current_chat)
+        elif action == "pin":
+            data["pinned"] = not data.get("pinned")
+        elif action == "archive":
+            data["archived"] = not data.get("archived")
+        elif action == "rename":
+            new, ok = ui["QInputDialog"].getText(self, "Переименовать проект", "Новое название:", text=name)
+            new = new.strip()
+            if not ok or not new or new in self.projects:
+                return
+            self.projects[new] = self.projects.pop(name)
+            if getattr(self, "current_project", None) == name:
+                self.current_project = new
+        elif action == "delete":
+            box = ui["QMessageBox"]
+            if box.question(self, "Удалить проект",
+                            f"Удалить проект «{name}»? Чаты останутся в общем списке.") != box.Yes:
+                return
+            del self.projects[name]
+            if getattr(self, "current_project", None) == name:
+                self.current_project = None
         self._persist_projects()
         self._refresh_projects_list()
         self.refresh_chat_list()
@@ -276,6 +338,8 @@ def install(ui):
             layout.setContentsMargins(14, 14, 14, 16)
             layout.setSpacing(10)
             layout.setAlignment(Qt.AlignTop)
+            page.setMaximumWidth(700)
+            scroll.setAlignment(Qt.AlignHCenter)
             scroll.setWidget(page)
             tabs.addTab(scroll, name)
         source, current = dialog._content_layout, "ИИ"
@@ -300,7 +364,7 @@ def install(ui):
         outer = dialog.layout()
         old_scroll = outer.itemAt(0).widget()
         # Узкая колонка по центру даже в широком окне.
-        tabs.setMaximumWidth(680)
+        tabs.setStyleSheet(tabs.styleSheet() + "QTabWidget::tab-bar { alignment: center; }")
         row = QWidget()
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
@@ -596,8 +660,7 @@ def polish(ui):
         old["_refresh_projects_list"](self)
         for i in range(self.projects_list.count()):
             item = self.projects_list.item(i)
-            if not item.data(Qt.UserRole + 1):
-                item.setText(item.data(Qt.UserRole))
+            if item.data(Qt.UserRole) and not item.data(Qt.UserRole + 1):
                 item.setIcon(make_icon("folder", T.TEXT_BRIGHT))
         if "projects" in getattr(self, "_collapsed", ()):
             self.projects_list.hide()
