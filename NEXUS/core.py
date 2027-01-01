@@ -1,5 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
+from . import input_control
 from .credentials import env_api_key
 from .config import *
 
@@ -315,7 +316,7 @@ class ActionExecutor:
             x, y = int(float(parts[0])), int(float(parts[1]))
             self._cursor_move(x, y, "CLICK")
             time.sleep(0.08)
-            pyautogui.click(x, y)
+            input_control.click(pyautogui, x, y)
             return f"Клик ({x}, {y})"
         except Exception as e:
             return f"Ошибка клика: {e}"
@@ -327,13 +328,15 @@ class ActionExecutor:
             x, y = int(float(parts[0])), int(float(parts[1]))
             self._cursor_move(x, y, "DBL")
             time.sleep(0.08)
-            pyautogui.doubleClick(x, y)
+            input_control.click(pyautogui, x, y, double=True)
             return f"Двойной клик ({x}, {y})"
         except Exception as e:
             return f"Ошибка: {e}"
 
     def _do_type(self, param: str) -> str:
         try:
+            if input_control.post_text(param):
+                return "Текст напечатан в окне ИИ"
             import pyperclip, pyautogui
             prev = None
             try:
@@ -389,7 +392,7 @@ class ActionExecutor:
             parts = param.split()
             x, y = int(float(parts[0])), int(float(parts[1]))
             self._cursor_move(x, y, "MOVE")
-            pyautogui.moveTo(x, y, duration=0.12)
+            input_control.move(pyautogui, x, y)
             return f"Курсор → ({x}, {y})"
         except Exception as e:
             return f"Ошибка: {e}"
@@ -999,6 +1002,18 @@ if _QT:
                     clear_agent_session()
                     self.finished_response.emit(final, False)
                     return
+
+                if not done_m and not action_m:
+                    # Команда без префикса ACTION — всё равно выполняем
+                    bare = re.match(r"^[ \t*`]*((?:OPEN|OPEN_URL):[^\n`]+)", answer)
+                    nudge = ("Не отправляй мне ссылку вместо действия. Если я просил что-то сделать — "
+                             "сделай это сам: верни ACTION: ... Если я просил только ссылку — верни DONE: ссылка.")
+                    if bare:
+                        action_m = re.match(r"^ACTION:\s*([A-Z_]+):\s*(.*)", "ACTION: " + bare.group(1), re.DOTALL)
+                    elif "http" in answer and not any(m.get("content") == nudge for m in working_history):
+                        working_history.append({"role": "assistant", "content": answer})
+                        working_history.append({"role": "user", "content": nudge})
+                        continue
 
                 if not action_m:
                     # Нет формата — принимаем весь ответ как финальный
