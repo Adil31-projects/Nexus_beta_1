@@ -2211,7 +2211,55 @@ class SettingsDialog(NexusDialog):
         if _voice_idx < 0:
             _voice_idx = 0
         self.voice_combo.setCurrentIndex(_voice_idx)
+        self.voice_combo.addItem("ElevenLabs", userData="elevenlabs")
+        self.voice_combo.addItem("Fish Audio", userData="fish")
         layout.addWidget(self.voice_combo)
+        saved = current_settings.get("api_keys") or {}
+        def cloud(name, title, saved_voice):
+            box = QWidget()
+            col = QVBoxLayout(box)
+            col.setContentsMargins(0, 0, 0, 0)
+            key = QLineEdit(str(saved.get(name) or ""))
+            key.setEchoMode(QLineEdit.Password)
+            voices = QComboBox()
+            if saved_voice:
+                voices.addItem("Сохранённый голос", saved_voice)
+            hint = QLabel("")
+            hint.setWordWrap(True)
+            def load():
+                import json, urllib.request
+                token = key.text().strip()
+                if not token or self.voice_combo.currentData() != name:
+                    return
+                url, headers = (("https://api.elevenlabs.io/v1/voices", {"xi-api-key": token}) if name == "elevenlabs"
+                                else ("https://api.fish.audio/model?self=true&page_size=100", {"Authorization": f"Bearer {token}"}))
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=8) as r:
+                        data = json.load(r)
+                    items = ([(v["name"], v["voice_id"]) for v in data["voices"]] if name == "elevenlabs"
+                             else [(v["title"], v["_id"]) for v in data["items"]])
+                except Exception as error:
+                    hint.setText(f"Не удалось загрузить голоса: {error}")
+                    return
+                chosen = voices.currentData()
+                voices.clear()
+                for label, voice_id in items:
+                    voices.addItem(label, voice_id)
+                voices.setCurrentIndex(max(0, voices.findData(chosen)))
+                hint.setText("" if items else "В аккаунте пока нет голосов.")
+            for w in (QLabel(f"{title}: API-ключ"), key, QLabel("Ваш голос:"), voices, hint):
+                col.addWidget(w)
+            layout.addWidget(box)
+            key.editingFinished.connect(load)
+            def toggle(_=0):
+                box.setVisible(self.voice_combo.currentData() == name)
+                load()
+            self.voice_combo.currentIndexChanged.connect(toggle)
+            box.setVisible(False)
+            QTimer.singleShot(0, toggle)
+            return key, voices
+        self.el_key, self.el_voice = cloud("elevenlabs", "ElevenLabs", current_settings.get("el_voice_id"))
+        self.fish_key, self.fish_voice = cloud("fish", "Fish Audio", current_settings.get("fish_voice_id"))
 
         # ----- ИИ-провайдер, API-ключ и модель (подойдёт ключ любого провайдера) -----
         self._keys = {
@@ -2264,6 +2312,30 @@ class SettingsDialog(NexusDialog):
         )
         self.base_url_input.setText(current_settings.get("custom_base_url", ""))
         layout.addWidget(self.base_url_input)
+
+        layout.addWidget(QLabel("Локальная модель (через Ollama):"))
+        local = QComboBox()
+        local.setEditable(True)
+        local.addItems(["qwen3:8b", "llama3.2:3b", "gemma3:4b"])
+        layout.addWidget(local)
+        install = QPushButton("Установить и выбрать")
+        install.setAutoDefault(False)
+        layout.addWidget(install)
+        def install_local():
+            import shutil, subprocess, webbrowser
+            model = local.currentText().strip()
+            if not shutil.which("ollama"):
+                webbrowser.open("https://ollama.com/download")
+                QMessageBox.information(self, "Ollama", "Установите Ollama, перезапустите Nexus и нажмите ещё раз.")
+                return
+            if not model or model.startswith("-"):
+                return
+            subprocess.Popen(["ollama", "pull", model], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+            self.provider_combo.setCurrentIndex(self.provider_combo.findData("custom"))
+            self.base_url_input.setText("http://localhost:11434/v1")
+            self.model_combo.setEditText(model)
+            QMessageBox.information(self, "Ollama", "Идёт загрузка. Когда окно загрузки закроется, нажмите «Сохранить».")
+        install.clicked.connect(install_local)
 
         layout.addWidget(QLabel("Модель ИИ (можно ввести любой ID вручную):"))
         self.model_combo = QComboBox()
@@ -2617,7 +2689,10 @@ class SettingsDialog(NexusDialog):
             "contrast_secondary": self.contrast_secondary,
             "voice": self.voice_combo.currentData() or "auto",
             "provider": self.provider_combo.currentData() or "auto",
-            "api_keys": {k: v for k, v in self._keys.items() if v},
+            "api_keys": {k: v for k, v in {**self._keys, "elevenlabs": self.el_key.text().strip(),
+                                           "fish": self.fish_key.text().strip()}.items() if v},
+            "el_voice_id": self.el_voice.currentData() or "",
+            "fish_voice_id": self.fish_voice.currentData() or "",
             "custom_base_url": self.base_url_input.text().strip(),
             "provider_models": {k: v for k, v in self._models.items() if v},
             "model": self._current_model_id()
@@ -4323,6 +4398,7 @@ class NexusWindow(QMainWindow, QObject):
         self._init_ai_client()
 
         self.tts_worker = TTSWorker(self.settings.get("voice", "auto"))
+        self.tts_worker.cloud = self.settings
         self.tts_worker.speaking_started.connect(self._on_tts_started)
         self.tts_worker.speaking_finished.connect(self._on_tts_finished)
         self.tts_worker.queue_idle.connect(self._on_tts_queue_idle)
@@ -5028,7 +5104,7 @@ class NexusWindow(QMainWindow, QObject):
         self.send_btn.clicked.connect(self.handle_send)
         self.input_field.returnPressed.connect(self.handle_send)
         self.voice_btn.clicked.connect(self.handle_voice)
-        self.voice_btn.setToolTip("Голосовой ввод · удерживайте Ctrl, чтобы говорить, отпустите для отправки")
+        self.voice_btn.setToolTip("Голосовой ввод · удерживайте Ctrl 3 секунды, затем говорите, отпустите для отправки")
         self.file_btn.clicked.connect(self.handle_attach_file)
         self.computer_use_btn.toggled.connect(self.toggle_computer_use)
         self.voice_mode_btn.toggled.connect(self.toggle_voice_mode)
@@ -5040,6 +5116,10 @@ class NexusWindow(QMainWindow, QObject):
         self._install_shortcuts()
         self._ptt_active = False
         self._ptt_worker = None
+        self._ptt_timer = QTimer(self)
+        self._ptt_timer.setSingleShot(True)
+        self._ptt_timer.setInterval(3000)
+        self._ptt_timer.timeout.connect(self._start_push_to_talk)
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
@@ -5051,15 +5131,18 @@ class NexusWindow(QMainWindow, QObject):
 
         if event.type() == QEvent.KeyPress:
             if event.key() == Qt.Key_Control and not event.isAutoRepeat():
-                if not self.is_generating and not self.voice_mode_enabled:
-                    self._start_push_to_talk()
-            elif self._ptt_active and event.key() != Qt.Key_Control:
+                if not self._ptt_active and not self.is_generating and not self.voice_mode_enabled:
+                    self._ptt_timer.start()
+            elif event.key() != Qt.Key_Control:
+                self._ptt_timer.stop()
                 # Ctrl+N / Ctrl+L и другие сочетания не должны записываться как речь.
                 self._cancel_push_to_talk()
         elif event.type() == QEvent.KeyRelease:
             if event.key() == Qt.Key_Control and not event.isAutoRepeat():
+                self._ptt_timer.stop()
                 self._finish_push_to_talk()
         elif event.type() == QEvent.ApplicationDeactivate:
+            self._ptt_timer.stop()
             self._cancel_push_to_talk()
         return super().eventFilter(watched, event)
 
@@ -5904,6 +5987,7 @@ class NexusWindow(QMainWindow, QObject):
         # (inlined) from nexus_skills import SKILLS
         if self.skill_manager:
             self.skill_manager.activate(skill_id, ref_path or None)
+            self._skill_chat = self.current_chat
             skill = SKILLS.get(skill_id)
             if skill:
                 self.chats_display_text[self.current_chat].append((
@@ -5977,6 +6061,7 @@ class NexusWindow(QMainWindow, QObject):
 
         menu = QMenu(self)
         menu.addAction(" Поделиться", lambda: self.share_chat(chat_name))
+        menu.addAction(" Скачать (.txt)", lambda: self.download_text(chat_name, self.chat_as_text(chat_name)))
         menu.addAction(" Переименовать", lambda: self.rename_chat(chat_name))
         menu.addSeparator()
         menu.addAction(
@@ -5992,6 +6077,28 @@ class NexusWindow(QMainWindow, QObject):
         delete_action.triggered.connect(lambda: self.delete_chat(item))
         menu.addAction(delete_action)
         menu.exec(self.history_list.mapToGlobal(pos))
+
+    def chat_as_text(self, chat_name: str) -> str:
+        lines = [f"Чат: {chat_name}", ""]
+        for role, text in self.chats_display_text.get(chat_name, []):
+            text = str(text or "")
+            if text.startswith(IMAGE_GEN_PREFIX):
+                text = "[изображение]"
+            elif text.startswith(FILE_ATTACHMENT_PREFIX):
+                text = "[файл]"
+            lines += [("Вы:" if role == "user" else "Nexus:"), text.strip(), ""]
+        return "\n".join(lines)
+
+    def download_text(self, title: str, content: str):
+        safe = re.sub(r'[\\/*?:"<>|]', "_", title).strip() or "nexus"
+        path, _ = QFileDialog.getSaveFileName(self, "Скачать", f"{safe}.txt", "Текстовый файл (*.txt)")
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8-sig") as f:
+                f.write(content)
+        except OSError as error:
+            QMessageBox.warning(self, "Ошибка", f"Не удалось сохранить файл: {error}")
 
     def share_chat(self, chat_name: str):
         messages = self.chats_display_text.get(chat_name, [])
@@ -6433,6 +6540,7 @@ class NexusWindow(QMainWindow, QObject):
             self.hud_panel.setToolTip(f"Модель: {self.hud_model_label.text()}")
             if hasattr(self, "tts_worker"):
                 self.tts_worker.set_voice(self.settings.get("voice", "auto"))
+                self.tts_worker.cloud = self.settings
             # Сохраняем ключ сразу после нажатия «Сохранить», а не только при закрытии Nexus.
             # Поэтому перезапуск/сбой приложения больше не сбрасывает API-ключи.
             save_app_data({
@@ -7597,7 +7705,8 @@ class NexusWindow(QMainWindow, QObject):
         # этой задачи, не меняя постоянный активный скилл пользователя.
         augmented_text = full_user_text
         self._request_skill_ids = []
-        if getattr(self, 'skill_manager', None) and self.skill_manager.is_active():
+        if (getattr(self, 'skill_manager', None) and self.skill_manager.is_active()
+                and getattr(self, '_skill_chat', None) == target_chat):
             self._request_skill_ids = [skill.id for skill in self.skill_manager.active_skills]
             augmented_text = self.skill_manager.build_augmented_prompt(full_user_text)
         elif text:
