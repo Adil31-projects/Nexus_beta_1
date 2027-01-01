@@ -1,5 +1,6 @@
 """Nexus application module."""
 from __future__ import annotations
+from . import input_control
 from .config import *
 
 def require_pyautogui():
@@ -716,11 +717,7 @@ def cv_click(x, y, double: bool = False):
         return False, unavailable
     try:
         xi, yi = int(float(x)), int(float(y))
-        controller.moveTo(xi, yi, duration=0.15)
-        if double:
-            controller.doubleClick()
-        else:
-            controller.click()
+        input_control.click(controller, xi, yi, double=double)
         return True, f"{'Двойной клик' if double else 'Клик'} по ({xi}, {yi})"
     except Exception as e:
         return False, f"Ошибка клика: {e}"
@@ -745,6 +742,8 @@ def cv_type_text(text: str):
     if unavailable:
         return False, unavailable
     try:
+        if input_control.post_text(text):
+            return True, "Текст напечатан в окне ИИ"
         import pyperclip
         prev_clip = None
         try:
